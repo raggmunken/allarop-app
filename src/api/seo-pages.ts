@@ -1286,7 +1286,10 @@ s.hidden=false;}).catch(function(){});})();</script>`;
   // Similar active items (only when we have a category).
   let similarHtml = "";
   if (it.category) {
-    const similar = await listActive({ category: it.category, limit: 12, sort: "ending" });
+    const similar = await Promise.race([
+      listActive({ category: it.category, limit: 12, sort: "ending" }),
+      new Promise<SearchRow[]>((r) => setTimeout(() => r([]), 1500)),
+    ]).catch(() => [] as SearchRow[]);
     const filtered = similar.filter((r) => !(r.house === house && r.external_id === id));
     if (filtered.length) {
       similarHtml = `<section class="similar"><h2>Liknande objekt</h2><div class="grid">${filtered.map((r, i) => card(r, i)).join("")}</div></section>`;
@@ -1370,6 +1373,75 @@ async function renderFeeExamples(): Promise<string> {
   });
   rows.sort((a, b) => (a.total == null ? 1 : 0) - (b.total == null ? 1 : 0) || (a.total ?? 0) - (b.total ?? 0) || a.name.localeCompare(b.name, "sv"));
   return JSON.stringify({ bid: BID, houses: rows });
+}
+
+
+// ── SSR-cache (2026-12-10) ───────────────────────────────────────────────────────────
+// Landnings- och objektsidor renderades från databasen vid VARJE besök (/auktioner/klaravik
+// 13 s) → Googlebot fick timeouts = "Serverfel (5xx)" i Search Console. Nu: cache i minnet
+// med stale-while-revalidate (gammal kopia serveras direkt, ny renderas i bakgrunden) och
+// en uppvärmare som håller alla sitemap-sidor varma.
+const SSR_CACHE = new Map<string, { html: string; at: number; ttl: number }>();
+const SSR_REFRESHING = new Set<string>();
+const SSR_MAX = 6000;
+async function cachedRender(key: string, ttlMs: number, render: () => Promise<string | null>): Promise<string | null> {
+  const hit = SSR_CACHE.get(key);
+  const now = Date.now();
+  if (hit) {
+    if (now - hit.at > hit.ttl && !SSR_REFRESHING.has(key)) {
+      SSR_REFRESHING.add(key);
+      void render()
+        .then((h) => { if (h != null) SSR_CACHE.set(key, { html: h, at: Date.now(), ttl: ttlMs }); else SSR_CACHE.delete(key); })
+        .catch(() => {})
+        .finally(() => SSR_REFRESHING.delete(key));
+    }
+    return hit.html;
+  }
+  const html = await render();
+  if (html != null) {
+    if (SSR_CACHE.size >= SSR_MAX) { const first = SSR_CACHE.keys().next().value; if (first) SSR_CACHE.delete(first); }
+    SSR_CACHE.set(key, { html, at: now, ttl: ttlMs });
+  }
+  return html;
+}
+
+let HIDDEN_HOUSES = new Set<string>(["tradera", "auctionet", "bukowskis"]);
+const NOT_CONNECTED = new Set<string>(["kvd"]);
+const ROBOTS_INDEX = '<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />';
+const ROBOTS_NOINDEX = '<meta name="robots" content="noindex, follow" />';
+const noindexHtml = (h: string) => h.replace(ROBOTS_INDEX, ROBOTS_NOINDEX);
+
+/** Uppvärmning: alla sitemap-landningssidor var 8:e minut (en åt gången, ~3/s). */
+let warmerStarted = false;
+function startSsrWarmer(): void {
+  if (warmerStarted || process.env.SSR_WARM === "0") return;
+  warmerStarted = true;
+  const base = `http://127.0.0.1:${process.env.PORT ?? 3000}`;
+  const run = async () => {
+    try { HIDDEN_HOUSES = new Set(await getHiddenHouses()); } catch { /* behåll senaste */ }
+    for (const u of seoSitemapUrls()) {
+      try { const r = await fetch(base + u.replace(SITE, ""), { signal: AbortSignal.timeout(60_000) }); await r.arrayBuffer(); } catch { /* nästa */ }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  };
+  setTimeout(() => { void run(); setInterval(() => void run(), 8 * 60_000); }, 20_000);
+}
+
+function goneItemPage(house: string, id: string, gone: boolean): string {
+  const name = houseName(house);
+  return layout({
+    title: "Objektet finns inte längre | Allarop",
+    desc: "Auktionen är avslutad eller borttagen. Se pågående nätauktioner på Allarop.",
+    canonical: `${SITE}/objekt/${encodeURIComponent(house)}/${encodeURIComponent(id)}`,
+    h1: "Objektet finns inte längre",
+    intro: gone
+      ? `Det här objektet från ${esc(name)} finns inte längre på Allarop.`
+      : "Vi hittar inte det här objektet. Auktionen kan vara avslutad eller borttagen.",
+    crumbs: [{ name: "Allarop", url: `${SITE}/` }, { name: "Objekt" }],
+    bodyHtml: `<p><a class="cta" href="/">Se alla pågående nätauktioner →</a></p>`,
+    jsonld: [],
+    noindex: true,
+  });
 }
 
 // ── Publikt API ──────────────────────────────────────────────────────────────
@@ -1693,6 +1765,7 @@ export async function handleSeoPage(pathname: string, res: ServerResponse): Prom
     sendText(res, "application/xml; charset=utf-8", xml, 3600); return true;
   }
 
+  startSsrWarmer();
   const parts = pathname.split("/").filter(Boolean).map((p) => decodeURIComponent(p));
 
   if (parts[0] === "guide" && parts[1] === "vad-ar-natauktioner" && parts.length === 2) {
@@ -1710,22 +1783,26 @@ export async function handleSeoPage(pathname: string, res: ServerResponse): Prom
     const key = parts.slice(1).join("/");
     const hit = CAT_BY_KEY.get(key);
     if (!hit) return false;
-    sendHtml(res, 200, await renderCategory(hit), 900); return true;
+    sendHtml(res, 200, (await cachedRender(pathname, 600_000, () => renderCategory(hit)))!, 900); return true;
   }
   if (parts[0] === "auktioner" && parts.length === 2) {
     const house = (parts[1] ?? "").toLowerCase();
     if (!HOUSE_LABELS[house]) return false;
-    sendHtml(res, 200, await renderHouse(house), 900); return true;
+    const html = (await cachedRender(pathname, 600_000, () => renderHouse(house)))!;
+    sendHtml(res, 200, HIDDEN_HOUSES.has(house) || NOT_CONNECTED.has(house) ? noindexHtml(html) : html, 900); return true;
   }
   if (parts[0] === "plats" && parts.length === 2) {
     const city = CITY_BY_SLUG.get((parts[1] ?? "").toLowerCase());
     if (!city) return false;
-    sendHtml(res, 200, await renderCity(city), 900); return true;
+    sendHtml(res, 200, (await cachedRender(pathname, 600_000, () => renderCity(city)))!, 900); return true;
   }
   if (parts[0] === "objekt" && parts.length === 3 && parts[1] && parts[2]) {
-    const html = await renderItem(parts[1], parts[2]);
-    if (html == null) return false; // → server.ts 404
-    sendHtml(res, 200, html, 300); return true;
+    const house = parts[1].toLowerCase();
+    const html = await cachedRender(pathname, 300_000, () => renderItem(parts[1]!, parts[2]!));
+    // Borttagna/okända objekt: riktig 404 (Tradera-arkivet: 410 Gone) i stället för SPA-skalet
+    // med 200 - annars blir miljontals döda URL:er "tunna dubbletter" hos Google.
+    if (html == null) { sendHtml(res, house === "tradera" ? 410 : 404, goneItemPage(house, parts[2], house === "tradera"), 3600); return true; }
+    sendHtml(res, 200, HIDDEN_HOUSES.has(house) ? noindexHtml(html) : html, 300); return true;
   }
   return false;
 }
@@ -1738,7 +1815,7 @@ export function seoSitemapUrls(): string[] {
     urls.push(`${SITE}/kategori/${m.key}`);
     for (const s of m.subs) urls.push(`${SITE}/kategori/${m.key}/${s.key}`);
   }
-  for (const h of HOUSE_KEYS) urls.push(`${SITE}/auktioner/${h}`);
+  for (const h of HOUSE_KEYS) if (!HIDDEN_HOUSES.has(h) && !NOT_CONNECTED.has(h)) urls.push(`${SITE}/auktioner/${h}`);
   for (const c of CITIES) urls.push(`${SITE}/plats/${slugify(c)}`);
   return urls;
 }
