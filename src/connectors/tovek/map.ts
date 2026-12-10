@@ -40,11 +40,39 @@ function slugify(s?: string | null): string {
     .replace(/^-+|-+$/g, "") || "objekt";
 }
 
-/** "0000-00-00 00:00:00" och tomma strängar → null. */
+/**
+ * Konverterar Toveks tidsstrangar (svensk lokaltid utan zon, "YYYY-MM-DD HH:MM:SS")
+ * till UTC. items.ends_at m.fl. ar TIMESTAMP UTAN zon och kodbasens konvention ar att
+ * de lagras som UTC (se ordning-newest-kommentaren i repo.ts) - utan denna konvertering
+ * blir varje Tovek-tid 1-2h fel (CET/CEST) mot verklig sluttid: en avslutad auktion kan
+ * visa "1h kvar" pa sajten (2026-08-07-buggen). Rond-trip via Intl (tva iterationer for
+ * korrekt hantering av vardagens vid DST-skiften) - ingen ny dependency behovs.
+ */
+function stockholmOffsetMsAt(utcMs: number): number {
+  const dtf = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Europe/Stockholm", hourCycle: "h23",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+  });
+  const parts = dtf.formatToParts(new Date(utcMs));
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  const asIfStockholm = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+  return asIfStockholm - utcMs;
+}
+
+function stockholmToUtc(naive: string): string {
+  const guessUtcMs = Date.parse(naive.replace(" ", "T") + "Z");
+  if (Number.isNaN(guessUtcMs)) return naive; // okänt format → lämna orört (hellre fel än krasch)
+  const offset1 = stockholmOffsetMsAt(guessUtcMs);
+  const offset2 = stockholmOffsetMsAt(guessUtcMs - offset1); // andra iterationen: rätt sida av ev. DST-skifte
+  return new Date(guessUtcMs - offset2).toISOString();
+}
+
+/** "0000-00-00 00:00:00" och tomma strängar → null, annars svensk lokaltid → UTC. */
 function cleanDate(s?: string | null): string | null {
   if (!s) return null;
   if (s.startsWith("0000-00-00")) return null;
-  return s;
+  return stockholmToUtc(s);
 }
 
 export function mapAuction(p: TovekPartRaw): NormalizedAuction {

@@ -1,3 +1,5 @@
+import { stockholmComponentsToUtcIso } from "../../lib/tz.ts";
+
 /**
  * Metropol Auktioner (metropol.se) - klassiskt konst-/kvalitetshus, ASP-sajt. RENT SSR,
  * ingen browser: katalogen browsas per KATEGORI och varje kategoris `product-cards.html`
@@ -48,9 +50,7 @@ export function datetimeToIso(raw: string | null | undefined): string | null {
   if (!m) return null;
   const [, y, mo, d, hh, mi] = m;
   const month = Number(mo) - 1;
-  const offset = month >= 3 && month <= 9 ? 2 : 1; // DST-approx CEST/CET
-  const ms = Date.UTC(Number(y), month, Number(d), Number(hh), Number(mi)) - offset * 3600_000;
-  return new Date(ms).toISOString();
+  return stockholmComponentsToUtcIso(Number(y), month, Number(d), Number(hh), Number(mi));
 }
 
 /** Ren parser: en kategoris product-cards.html → objekt. */

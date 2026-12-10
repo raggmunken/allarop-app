@@ -1,3 +1,5 @@
+import { stockholmComponentsToUtcIso } from "../../lib/tz.ts";
+
 /**
  * BNA-klient (bna.nu — konkurs-/dödsboauktioner). Server-renderad sajt (PHP).
  * Tre lager:
@@ -62,9 +64,7 @@ export function stockholmToIso(s: string): string | null {
   const m = /(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(s);
   if (!m) return null;
   const [y, mo, d, h, mi, se] = m.slice(1).map((x) => Number(x ?? 0));
-  const offset = mo! >= 4 && mo! <= 10 ? 2 : 1; // grov DST
-  const ms = Date.UTC(y!, mo! - 1, d!, h!, mi!, se!) - offset * 3600_000;
-  return new Date(ms).toISOString();
+  return stockholmComponentsToUtcIso(y!, mo! - 1, d!, h!, mi!, se!);
 }
 
 // Slugs kan innehålla "/" och å/ä/ö (t.ex. "verktyg-/-maskiner-sunne",

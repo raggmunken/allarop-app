@@ -485,7 +485,12 @@ function extraFilters(p: number): string {
        AND ($${p + 2}::bigint IS NULL OR COALESCE(i.total_price, i.current_bid, i.min_bid) <= $${p + 2})
        AND ($${p + 3}::timestamptz IS NULL OR i.ends_at <= $${p + 3})
        AND ($${p + 4}::text IS NULL OR i.location ~* $${p + 4})
-       AND ($${p + 5}::int IS NULL OR ${FYND_PCT} >= $${p + 5})`;
+       AND ($${p + 5}::int IS NULL OR ${FYND_PCT} >= $${p + 5})
+       -- Fynd-sortering: gör sammansättningen sargable så planeraren kan använda
+       -- items_active_ends_idx (ends_at partiellt index) för att gallra INNAN de
+       -- dyra bild-/geocode-subqueries i ITEM_COLS körs per rad. Redundant mot
+       -- FYND_PCT:s egen CASE-villkor (ändrar inget resultat), bara för planeraren.
+       AND ($${p + 5}::int IS NULL OR (i.ends_at IS NOT NULL AND i.ends_at <= now() + interval '${FYND_WINDOW_H} hours'))`;
 }
 function extraParams(o: ListOpts): unknown[] {
   return [o.category ?? null, o.priceMin ?? null, o.priceMax ?? null, o.endsBefore ?? null, locationRegex(o.location), o.fyndMin ?? null];

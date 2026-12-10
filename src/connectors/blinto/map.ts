@@ -1,3 +1,5 @@
+import { stockholmComponentsToUtcIso } from "../../lib/tz.ts";
+
 /**
  * Normalisering: Blinto-objekt (startsidans kort + objektsidans detalj) →
  * projektets domäntyper. Blinto är ETT hus (seller = "Blinto"); varje auktion är
@@ -35,11 +37,10 @@ export function parseSwedishEnd(text: string | null, now = new Date()): string |
   const mi = Number(m[4]);
   if (month == null) return null;
   let year = now.getFullYear();
-  const offset = (mo: number) => (mo >= 3 && mo <= 9 ? 2 : 1);
-  const toUtc = (y: number) => Date.UTC(y, month, day, hh, mi) - offset(month) * 3600_000;
-  let ms = toUtc(year);
-  if (ms < now.getTime() - 86_400_000) ms = toUtc(++year); // dåtid → nästa år
-  return new Date(ms).toISOString();
+  const toUtc = (y: number) => stockholmComponentsToUtcIso(y, month, day, hh, mi);
+  let iso = toUtc(year);
+  if (new Date(iso).getTime() < now.getTime() - 86_400_000) iso = toUtc(++year); // dåtid → nästa år
+  return iso;
 }
 
 /**
@@ -52,11 +53,7 @@ export function parseExactEnd(raw: string | null | undefined): string | null {
   if (!m) return null;
   const [, y, mo, d, hh, mi, ss] = m;
   const month = Number(mo) - 1;
-  const offset = month >= 3 && month <= 9 ? 2 : 1;
-  const ms =
-    Date.UTC(Number(y), month, Number(d), Number(hh), Number(mi), Number(ss ?? 0)) -
-    offset * 3600_000;
-  return new Date(ms).toISOString();
+  return stockholmComponentsToUtcIso(Number(y), month, Number(d), Number(hh), Number(mi), Number(ss ?? 0));
 }
 
 export function mapAuction(it: BlintoItem, detail: BlintoDetail | null = null): NormalizedAuction {

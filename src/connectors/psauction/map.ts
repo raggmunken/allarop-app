@@ -1,3 +1,5 @@
+import { stockholmComponentsToUtcIso } from "../../lib/tz.ts";
+
 /**
  * Normalisering: PS Auction-kort (+ live + detalj) → projektets domäntyper.
  * PS Auction är ETT hus (seller = "PS Auction"); varje objekt en auktion.
@@ -27,11 +29,7 @@ export function parseExactEnd(raw: string | null | undefined): string | null {
   if (!m) return null;
   const [, y, mo, d, hh, mi, ss] = m;
   const month = Number(mo) - 1;
-  const offset = month >= 3 && month <= 9 ? 2 : 1;
-  const ms =
-    Date.UTC(Number(y), month, Number(d), Number(hh), Number(mi), Number(ss ?? 0)) -
-    offset * 3600_000;
-  return new Date(ms).toISOString();
+  return stockholmComponentsToUtcIso(Number(y), month, Number(d), Number(hh), Number(mi), Number(ss ?? 0));
 }
 
 export function mapAuction(it: PSItem, detail: PSDetail | null = null): NormalizedAuction {

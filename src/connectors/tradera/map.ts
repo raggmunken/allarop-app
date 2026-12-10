@@ -41,6 +41,15 @@ export function mapActiveItem(it: RawTraderaItem, categoryName?: string): Normal
   const externalId = String(it.itemId ?? "");
   if (!externalId || externalId === "undefined") return null;
   const isFixed = it.itemType === "PureBin" || it.itemType === "FixedPrice";
+  // 2026-08-07: kop-nu-annonser ("Kop nu"/PureBin/FixedPrice) har ingen riktig sluttid
+  // (Tradera ger dem en syntetisk ~15-ars-sluttid) -> de blir "aktiva" i evighet i stallet
+  // for att rulla av som riktiga auktioner. Fullcrawlen svammade over items-tabellen med
+  // 1,58M sadana rader (av 2,18M totalt), sprangde DB-arbetsminnet och gjorde /items-listor
+  // (fynd/slutar snart/sok) helt otillgangliga. Hoppa over dem har - bara TIDSBEGRANSADE
+  // auktioner (med riktig sluttid) lagras, sa den aktiva mangden begransas naturligt av
+  // att auktioner avslutas (inte vaxer obegransat). Kop-nu-katalogen kravs inte for
+  // "aktiva Tradera-objekt"-malet (riktiga auktioner), bara for komplett-crawl-malet.
+  if (isFixed) return null;
   const bid = Number(it.price ?? 0); // aktuellt bud (auktion) eller senaste pris
   const buyNow = Number(it.buyNowPrice ?? 0);
   const value = isFixed ? buyNow || bid : bid;

@@ -7,12 +7,12 @@
  */
 
 import { NormalizedAuction, NormalizedItem, NormalizedMedia, RawPayload } from "../types.ts";
-import { PantItem } from "./client.ts";
+import { PantItem, pantItemUrl } from "./client.ts";
 
 export const HOUSE = "pantbanken";
 const BASE = "https://www.pantbanken.se";
 
-const sourceUrl = (it: PantItem) => `${BASE}/auktioner/visa-auktionsvara/?f_id=${it.id}`;
+const sourceUrl = (it: PantItem) => pantItemUrl(it.id);
 
 export function mapAuction(it: PantItem): NormalizedAuction {
   return {

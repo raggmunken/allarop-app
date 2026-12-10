@@ -22,7 +22,7 @@ export interface BidflowHouseConfig {
 
 export const BIDFLOW_HOUSES: BidflowHouseConfig[] = [
   // Sajab - lantbruk/maskin/veteran (marknadssajt sajab.se/sajablantbruk.com → plattform .se).
-  { house: "sajab", name: "Sajab", seller: "Sajab", baseUrl: "https://sajablantbruk.se", domain: "sajablantbruk.se" },
+  { house: "sajab", name: "Sajab", seller: "Sajab", baseUrl: "https://sajablantbruk.se", domain: "sajablantbruk.se", useBrowser: true },
   // Auktionsbyrån Effecta (tenant +1) - bot-skyddat API → CloakBrowser.
   { house: "effecta", name: "Auktionsbyrån Effecta", seller: "Auktionsbyrån Effecta", baseUrl: "https://www.byraneffecta.se", domain: "byraneffecta.se", useBrowser: true },
   // Effecta Maskin (tenant +100) - maskin/entreprenad (egen Bidflow-instans, oskyddad).

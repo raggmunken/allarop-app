@@ -1,3 +1,5 @@
+import { stockholmComponentsToUtcIso } from "../../lib/tz.ts";
+
 /**
  * Göteborgs Auktionskammare (goteborgsauktionskammare.se) - traditionellt konst-/kvalitets-
  * auktionshus, timade online-auktioner (lotter stänger staggrat). RENT SSR-PHP, ingen browser:
@@ -27,10 +29,9 @@ export function parseSwedishMonthDate(raw: string | null | undefined, now = new 
   if (month == null) return null;
   const hh = Number(m[3]), mi = Number(m[4]);
   let year = now.getUTCFullYear();
-  const offset = month >= 3 && month <= 9 ? 2 : 1; // DST-approx CEST/CET
-  let ms = Date.UTC(year, month, day, hh, mi) - offset * 3600_000;
-  if (ms < now.getTime() - 86_400_000) ms = Date.UTC(++year, month, day, hh, mi) - offset * 3600_000;
-  return new Date(ms).toISOString();
+  let iso = stockholmComponentsToUtcIso(year, month, day, hh, mi);
+  if (new Date(iso).getTime() < now.getTime() - 86_400_000) iso = stockholmComponentsToUtcIso(++year, month, day, hh, mi);
+  return iso;
 }
 
 /** Tumnagel → full bild som RELATIV sökväg (husets baseUrl sätts i mappen). Strippar tn/small. */
@@ -65,7 +66,10 @@ function kr(s: string | undefined): number | null {
 /** Ren parser: objektöversiktens HTML → kort (per `data-item-id`). */
 export function parseList(html: string, now = new Date()): GakItem[] {
   const out: GakItem[] = [];
-  const parts = html.split(/<div class="item" data-item-id="/).slice(1);
+  // 2026-12: nya kortet är <div class="col" data-item-id=".." data-end-time="<epoch>" data-current-bid=".." ...>;
+  // gamla <div class="item" data-item-id=".."> behålls som fallback.
+  let parts = html.split(/<div class="col" data-item-id="/).slice(1);
+  if (parts.length === 0) parts = html.split(/<div class="item" data-item-id="/).slice(1);
   for (const p of parts) {
     const id = (/^(\d+)"/.exec(p) ?? [])[1];
     if (!id) continue;
@@ -78,14 +82,17 @@ export function parseList(html: string, now = new Date()): GakItem[] {
     // Sluttid ligger i en NÄSTLAD span inuti timeWrapper.
     const endText =
       (/class="timeWrapper[^"]*"[^>]*>(?:\s*<span[^>]*>)?\s*([^<]+)/i.exec(p) ?? [])[1]?.trim() ?? null;
-    const bidM = /class="itemCurrentBid[^"]*"[^>]*>\s*([\d\s]+kr)/i.exec(p);
+    const bidM =
+      /class="itemCurrentBid[^"]*"[^>]*>\s*([\d\s]+kr)/i.exec(p) ??
+      /^\d+"[^>]*\bdata-current-bid="(\d+)"/.exec(p);
+    const endEpoch = Number((/^\d+"[^>]*\bdata-end-time="(\d+)"/.exec(p) ?? [])[1]);
     const imgM = /data-src="([^"]+\.(?:jpg|jpeg|png|webp))"/i.exec(p);
     out.push({
       id,
       slug,
       title,
       endText,
-      endsAt: parseSwedishMonthDate(endText, now),
+      endsAt: endEpoch > 0 ? new Date(endEpoch * 1000).toISOString() : parseSwedishMonthDate(endText, now),
       currentBid: kr(bidM?.[1]),
       image: imgM ? fullImage(imgM[1]!) : null,
     });

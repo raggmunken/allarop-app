@@ -14,6 +14,8 @@
  * `parseList` är ren och enhetstestas mot sparad fixtur.
  */
 
+import { browserFetch } from "../../browser/cloak.ts";
+
 const ORIGIN = "https://www.bukowskis.com";
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
@@ -179,11 +181,9 @@ export function parseLotDescription(html: string): string | null {
 
 export class BukowskisClient {
   async fetchListPage(page = 1): Promise<BukowskisPage> {
-    const res = await fetch(`${ORIGIN}/sv/lots?page=${page}`, {
-      headers: { "User-Agent": UA, "Accept-Language": "sv-SE,sv;q=0.9", Accept: "text/html" },
-    });
-    if (!res.ok) throw new Error(`Bukowskis lots HTTP ${res.status}`);
-    const html = await res.text();
+    // 2026-08-07: bukowskis.com borjade avvisa vart node-fetch (403) - CloakBrowser
+    // (stealth-Chromium, redan standardvagen for bot-skyddade hus, se cloak.ts) gar igenom.
+    const html = await browserFetch(`${ORIGIN}/sv/lots?page=${page}`);
     const lots = parseList(html);
     const total = parseTotalEntries(html) ?? lots.length;
     const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
@@ -194,11 +194,8 @@ export class BukowskisClient {
   async fetchDetail(href: string): Promise<string | null> {
     try {
       const url = href.startsWith("http") ? href : `${ORIGIN}${href}`;
-      const res = await fetch(url, {
-        headers: { "User-Agent": UA, "Accept-Language": "sv-SE,sv;q=0.9", Accept: "text/html" },
-      });
-      if (!res.ok) return null;
-      return parseLotDescription(await res.text());
+      const html = await browserFetch(url);
+      return parseLotDescription(html);
     } catch {
       return null;
     }

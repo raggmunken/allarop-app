@@ -26,6 +26,7 @@ import { TovekConnector, HOUSE } from "./connectors/tovek/index.ts";
 import { AuctionetConnector, HOUSE as HOUSE_AUCTIONET } from "./connectors/auctionet/index.ts";
 import { RiksauktionerConnector, HOUSE as HOUSE_RIKS } from "./connectors/riksauktioner/index.ts";
 import { FabeoConnector, HOUSE as HOUSE_FABEO } from "./connectors/fabeo/index.ts";
+import { FabeoSupabaseConnector } from "./connectors/fabeo/supabase.ts";
 import { BukowskisConnector, HOUSE as HOUSE_BUKOWSKIS } from "./connectors/bukowskis/index.ts";
 import { BnaConnector, HOUSE as HOUSE_BNA } from "./connectors/bna/index.ts";
 import { KlaravikConnector, HOUSE as HOUSE_KLARAVIK } from "./connectors/klaravik/index.ts";
@@ -43,6 +44,7 @@ import { UpplandsConnector, HOUSE as HOUSE_UPPLANDS } from "./connectors/uppland
 import { GakConnector } from "./connectors/gak/index.ts";
 import { GAK_HOUSES } from "./connectors/gak/houses.ts";
 import { MetropolConnector, HOUSE as HOUSE_METROPOL } from "./connectors/metropol/index.ts";
+import { MetropolAuctionetConnector } from "./connectors/metropol-auctionet/index.ts";
 import { PantbankenConnector, HOUSE as HOUSE_PANTBANKEN } from "./connectors/pantbanken/index.ts";
 import { BudiConnector, HOUSE as HOUSE_BUDI } from "./connectors/budi/index.ts";
 import { VaxxaConnector, HOUSE as HOUSE_VAXXA } from "./connectors/vaxxa/index.ts";
@@ -277,7 +279,8 @@ async function main(): Promise<void> {
       const flatSources = [
         new AuctionetConnector(),
         new RiksauktionerConnector(),
-        new FabeoConnector(),
+        // 2026-12-10: Fabeo flyttade till Supabase (public_auctions) → ny koppling.
+        new FabeoSupabaseConnector(),
         new BukowskisConnector({ loadEnriched: () => enrichedItemIds(HOUSE_BUKOWSKIS) }),
         new BnaConnector(),
         // Seed:a redan-berikade objekt ur DB → hoppa över om-hämtning av objektsidor
@@ -319,7 +322,8 @@ async function main(): Promise<void> {
         // Metropol: ASP-sajt, katalog per kategori (product-cards.html), kort bär allt.
         // Galleri (imagebank) berikas gradvis per objektsida. Skip-signalen är
         // galleri-baserad (korten bär redan beskrivning → enrichedItemIds täcker allt).
-        new MetropolConnector({ loadEnriched: () => galleryEnrichedItemIds(HOUSE_METROPOL) }),
+        // 2026-12-10: Metropol budar nu på Auctionet (company 780) → hämtas via Auctionets API.
+        new MetropolAuctionetConnector(),
         // Pantbanken: pantauktioner (SSR), offset/length-paginering. Kort bär bud + budledare.
         // Beskrivning (Objektinformation-tabellen) berikas gradvis per objektsida.
         new PantbankenConnector({ loadEnriched: fullyEnriched(HOUSE_PANTBANKEN) }),
@@ -346,7 +350,9 @@ async function main(): Promise<void> {
         console.log("\nStoppar…");
         controller.abort();
       });
-      await runScheduler(connector, controller.signal, flatSources);
+      // DISABLED_HOUSES=house1,house2 (env) stänger av flat-källor utan kodändring.
+      const disabledHouses = new Set((process.env.DISABLED_HOUSES ?? "").split(",").map((h) => h.trim()).filter(Boolean));
+      await runScheduler(connector, controller.signal, flatSources.filter((s) => !disabledHouses.has(s.house)));
       break;
     }
 
@@ -500,7 +506,7 @@ async function main(): Promise<void> {
     case "ingest-fabeo": {
       await initSchema();
       await ensureFabeoHouse();
-      const connector = new FabeoConnector();
+      const connector = new FabeoSupabaseConnector();
       const pagesArg = args.indexOf("--pages");
       const maxPages = pagesArg > -1 ? Number(args[pagesArg + 1]) : 1;
       const stats = await ingestFlat(connector, { maxPages, perPage: 100 });
@@ -658,7 +664,7 @@ async function main(): Promise<void> {
     case "ingest-metropol": {
       await initSchema();
       await ensureMetropolHouse();
-      const stats = await ingestFlat(new MetropolConnector(), { maxPages: 1 });
+      const stats = await ingestFlat(new MetropolAuctionetConnector(), { maxPages: 20, perPage: 100 });
       console.log("Metropol ingest:", JSON.stringify(stats));
       break;
     }

@@ -21,13 +21,21 @@ services:
     # fråga). 512 MB shared_buffers cachar de heta indexen i RAM → ~20 ms. work_mem sätts
     # per-db i setup (32 MB) så bitmaps inte blir "lossy" på vanliga ord ("stol").
     # random_page_cost=1.5: volymen är SSD → gynna index-scans. effective_cache_size =
-    # planerar-hint om total cache. mem_limit höjd 384m→1280m (boxen har ~6 GB ledigt).
+    # planerar-hint om total cache.
+    # 2026-08-07: TRADERA_ENABLED=1 (full crawl) höjde aktiva items 58k→2,2M (mest
+    # köp-nu-annonser utan sluttid). Det arbetsminnet får inte plats i 512 MB →
+    # varje /items-listning blev en kall diskläsning (iostat: sdb 100% util,
+    # 2500-5000 read-IOPS, pg_stat_activity: 30-40s DataFileRead-väntan → /items
+    # timeoutade helt). Höjde shared_buffers/effective_cache_size/mem_limit
+    # proportionellt (boxen har ~15 GB, gott om ledigt utrymme). Sänk tillbaka om
+    # Tradera-crawlen begränsas till en mindre delmängd (t.ex. bara items med
+    # verklig sluttid).
     command:
       - "postgres"
       - "-c"
-      - "shared_buffers=512MB"
+      - "shared_buffers=3GB"
       - "-c"
-      - "effective_cache_size=1GB"
+      - "effective_cache_size=6GB"
       - "-c"
       - "maintenance_work_mem=128MB"
       - "-c"
@@ -46,7 +54,7 @@ services:
       timeout: 5s
       retries: 10
     restart: unless-stopped
-    mem_limit: 1280m
+    mem_limit: 4096m
     cpus: 1.0
     # Docker ger containern bara 64 MB /dev/shm som default. Postgres lägger sina
     # parallella arbetares dynamiska delade minne där → VACUUM/parallella queries
@@ -76,12 +84,19 @@ services:
     init: true
     environment:
       DATABASE_URL: postgres://allarop:${POSTGRES_PASSWORD}@db:5432/allarop
+      SKIP_SCHEMA_INIT: "1"   # 2026-12-10: schema körs bara av migrate
       # ── Throttle (snålt, bakgrund) ──
       FULL_REFRESH_MS: 1800000     # katalog-refresh var 30:e min
       BASE_TICK_MS: 30000          # grundtick 30s (default 10s)
       FLAT_SWEEP_PAGES: 20
       MIRROR_IMAGES: 0             # 0 = spegla INTE bilder (disksnålt). Sätt 1 om UI saknar bilder.
-      TRADERA_ENABLED: 1           # Tradera-prisdata (sålt) + AKTIVA objekt till items (full crawl)
+      # 2026-08-07: påslagen igen, men mapActiveItem() (tradera/map.ts) hoppar nu över
+      # köp-nu-annonser (PureBin/FixedPrice, ingen riktig sluttid → växte obegränsat till
+      # 1,58M "eviga" rader) - bara TIDSBEGRÄNSADE auktioner lagras, som rullar av naturligt
+      # när de avslutas. Döljs i /admin (hidden_houses) tills granskad och manuellt påslagen
+      # där. Om DB-belastningen ändå blir för hög: sänk tillbaka till 0.
+      TRADERA_ENABLED: 0           # 2026-12-09: avstängd på ägarens begäran (var 1)
+      DISABLED_HOUSES: auctionet,bukowskis   # 2026-12-09: Auctionet + Bukowskis avstängda på ägarens begäran
       # ── Galleri-berikning: tillfälligt höjda tak för återställning efter media-wipe-fixen
       #    (2026-07-29). Samtidighet är oförändrat låg → snällt mot källorna. Sänk gärna
       #    tillbaka när DB:s gallerier återhämtat sig.
@@ -129,6 +144,7 @@ services:
     init: true
     environment:
       DATABASE_URL: postgres://allarop:${POSTGRES_PASSWORD}@db:5432/allarop
+      SKIP_SCHEMA_INIT: "1"   # 2026-12-10: schema körs bara av migrate
       PORT: 3000
       NODE_ENV: production
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?sätt ADMIN_PASSWORD i .env.prod}

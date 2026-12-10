@@ -45,7 +45,7 @@ export class PantbankenConnector implements FlatSource {
   async fetchPage(opts: { ended?: boolean; page?: number; perPage?: number } = {}): Promise<FlatSourcePage> {
     if (opts.ended) return { items: [], currentPage: 1, totalPages: 1, totalEntries: 0 };
     const page = opts.page ?? 1;
-    const perPage = Math.min(opts.perPage ?? 200, 500);
+    const perPage = 100; // shop.pantbanken.se: fast 100 per sida (2026-12)
     const { items, total } = await this.client.fetchListing(page, perPage);
 
     // Gradvis beskrivnings-berikning (statisk spec-tabell) med loadEnriched-skip.

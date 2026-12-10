@@ -1,3 +1,5 @@
+import { stockholmComponentsToUtcIso } from "../../lib/tz.ts";
+
 /**
  * Pantbanken Sverige (pantbanken.se) - pantauktioner: klockor, smycken, guld, design.
  * RENT SSR (Concrete-CMS), ingen browser: /auktioner/?offset=N&length=M listar objekten
@@ -34,6 +36,7 @@ function decode(s: string): string {
     .replace(/&amp;/g, "&")
     .replace(/&quot;/g, '"')
     .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(+d))
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
     .replace(/&aring;/g, "å").replace(/&auml;/g, "ä").replace(/&ouml;/g, "ö")
     .replace(/&Aring;/g, "Å").replace(/&Auml;/g, "Ä").replace(/&Ouml;/g, "Ö")
     .replace(/&nbsp;/g, " ")
@@ -55,9 +58,7 @@ export function datetimeToIso(raw: string | null | undefined): string | null {
   if (!m) return null;
   const [, y, mo, d, hh, mi, ss] = m;
   const month = Number(mo) - 1;
-  const offset = month >= 3 && month <= 9 ? 2 : 1; // DST-approx CEST(+2)/CET(+1)
-  const ms = Date.UTC(Number(y), month, Number(d), Number(hh), Number(mi), ss ? Number(ss) : 0) - offset * 3600_000;
-  return new Date(ms).toISOString();
+  return stockholmComponentsToUtcIso(Number(y), month, Number(d), Number(hh), Number(mi), ss ? Number(ss) : 0);
 }
 
 /** Ren parser: en listsidas HTML → objekt + totalt antal träffar. */
@@ -136,19 +137,83 @@ export function parseGallery(html: string): string[] {
   return out;
 }
 
+const SHOP = "https://shop.pantbanken.se";
+
+/**
+ * Nya auktionssidan (shop.pantbanken.se/auction, 2026-12): SSR-kort med
+ * x-data="auctionDataPresenter({ auctionItemId: N })". Kortet bär kategori, kontor,
+ * auktionsnummer, titel, beskrivning, stängningstid (svensk lokaltid) och ett pris.
+ * Bud/budledare fylls i av SignalR i webbläsaren och finns INTE i SSR → priset tolkas
+ * som lägsta giltiga bud (utrop eller nästa krav). Bilder: <img alt="Bild av vara {nr} (i/n)">.
+ * Id:t prefixas "s" så det inte krockar med gamla f_id från www.pantbanken.se.
+ */
+export function parseShopListing(html: string): { items: PantItem[]; total: number } {
+  const text = (s: string | undefined) => decode((s ?? "").replace(/<[^>]+>/g, " "));
+  const byId = new Map<string, string>();
+  const re = /x-data="auctionDataPresenter\(\{ auctionItemId: (\d+) \}\)"/g;
+  const hits = [...html.matchAll(re)];
+  for (let i = 0; i < hits.length; i++) {
+    const id = hits[i]![1]!;
+    const seg = html.slice(hits[i]!.index!, i + 1 < hits.length ? hits[i + 1]!.index! : undefined);
+    // Ett kort har flera presenter-block (text, pris, bilder) → slå ihop alla per id.
+    byId.set(id, (byId.get(id) ?? "") + seg);
+  }
+  const items: PantItem[] = [];
+  for (const [id, seg] of byId) {
+    const links = [...seg.matchAll(new RegExp(`<a[^>]*href="/auction/show/${id}"[^>]*>([\\s\\S]*?)</a>`, "g"))].map((m) => text(m[1]));
+    const title = text((/<h2[^>]*>([\s\S]*?)<\/h2>/.exec(seg) ?? [])[1]);
+    const auctionNumber = links.find((l) => /^SE[\w.]+$/i.test(l)) ?? null;
+    const price = links.find((l) => /\d\s*kr$/i.test(l)) ?? null;
+    const closes = (/(\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})?)/.exec(seg) ?? [])[1] ?? null;
+    let image: string | null = null;
+    if (auctionNumber) {
+      const esc = auctionNumber.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const img = new RegExp(`<img[^>]*src="(https://imagehandler\\.pantbanken\\.se/[^"]+)"[^>]*alt="Bild av vara ${esc}(?: \\(1/\\d+\\))?"`).exec(html);
+      image = img ? img[1]!.replace(/&amp;/g, "&") : null;
+    }
+    items.push({
+      id: `s${id}`,
+      title,
+      image,
+      auctionNumber,
+      currentBid: null,
+      minBid: kr(price),
+      bidCount: 0,
+      leaderName: null,
+      endsAt: datetimeToIso(closes),
+    });
+  }
+  const offsets = [...html.matchAll(/\/auction\?length=(\d+)&amp;offset=(\d+)/g)].map((m) => Number(m[2]) + Number(m[1]));
+  const total = offsets.length ? Math.max(...offsets) : items.length;
+  return { items, total };
+}
+
+/** Objektets URL: nya shoppen för "s"-id, annars gamla www-sidan. */
+export function pantItemUrl(id: string): string {
+  return id.startsWith("s")
+    ? `${SHOP}/auction/show/${id.slice(1)}`
+    : `${BASE}/auktioner/visa-auktionsvara/?f_id=${id}`;
+}
+
+async function getShop(path: string): Promise<string> {
+  const res = await fetch(`${SHOP}${path}`, { headers: { "User-Agent": UA } });
+  if (!res.ok) throw new Error(`Pantbanken shop HTTP ${res.status} ${path}`);
+  return res.text();
+}
+
 export class PantbankenClient {
   /** En listsida: objekt + totalt antal (offset/length-paginering, length ≤ 500). */
   async fetchListing(page: number, perPage: number): Promise<{ items: PantItem[]; total: number }> {
-    const length = Math.min(Math.max(perPage, 1), 500);
+    const length = 100; // shop.pantbanken.se listar 100 per sida
     const offset = (Math.max(page, 1) - 1) * length;
-    return parseListing(await get(`/auktioner/?offset=${offset}&length=${length}`));
+    return parseShopListing(await getShop(`/auction?length=${length}&offset=${offset}`));
   }
 
   /** Objektsidan EN gång per objekt → Objektinformation-tabellen som beskrivning
    * + hela galleriet (imagehandler-bilderna). */
   async fetchDetail(fId: string): Promise<{ description: string | null; images: string[] } | null> {
     try {
-      const html = await get(`/auktioner/visa-auktionsvara/?f_id=${fId}`);
+      const html = fId.startsWith("s") ? await getShop(`/auction/show/${fId.slice(1)}`) : await get(`/auktioner/visa-auktionsvara/?f_id=${fId}`);
       return { description: parseItemInfo(html), images: parseGallery(html) };
     } catch {
       return null;

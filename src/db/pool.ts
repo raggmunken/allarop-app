@@ -18,6 +18,9 @@ export const pool = new Pool({
 });
 
 export async function initSchema(): Promise<void> {
+  // SKIP_SCHEMA_INIT=1: migrate-tjänsten kör schema.sql en gång. Att köra DDL:en i varje
+  // process vid start gav lås-köer och deadlocks mot API-frågorna (2026-12-09).
+  if (process.env.SKIP_SCHEMA_INIT === "1") return;
   const here = dirname(fileURLToPath(import.meta.url));
   const sql = await readFile(join(here, "schema.sql"), "utf8");
   await pool.query(sql);

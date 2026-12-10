@@ -1,3 +1,5 @@
+import { stockholmComponentsToUtcIso } from "../../lib/tz.ts";
+
 /**
  * Sikö Auktioner (sikoauktioner.se) - traditionellt konst-/kvalitetsauktionshus, timade
  * online-auktioner där lotter stänger STAGGRAT (en/minut). INGET list-/sök-API: sajten
@@ -73,9 +75,7 @@ export function swedishToIso(raw: string | null | undefined): string | null {
   if (!m) return null;
   const [, y, mo, d, hh, mi, ss] = m;
   const month = Number(mo) - 1;
-  const offset = month >= 3 && month <= 9 ? 2 : 1;
-  const ms = Date.UTC(Number(y), month, Number(d), Number(hh), Number(mi), Number(ss ?? 0)) - offset * 3600_000;
-  return new Date(ms).toISOString();
+  return stockholmComponentsToUtcIso(Number(y), month, Number(d), Number(hh), Number(mi), Number(ss ?? 0));
 }
 
 /** Ren parser: SSR-detaljsidans HTML → titel/sluttid/utrop/bilder/beskrivning. */
