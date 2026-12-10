@@ -793,7 +793,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     // Semantisk hybrid: e5-text-embeddings (mening) fuserat med lexikala söken via RRF.
     // ?semantic=0 stänger av. Sidecar nere/tomt index → tom lista → ren lexikal sök.
     let semantic: { house: string; external_id: string }[] = [];
-    if (q && url.searchParams.get("semantic") !== "0") {
+    // Väldigt korta frågor ("bat") ger brus i vektorrymden (bat ≈ båt) → bara lexikal sök.
+    if (q && q.replace(/\s+/g, "").length >= 4 && url.searchParams.get("semantic") !== "0") {
       try {
         semantic = await semanticTopK(q, offset + limit + 400);
       } catch {

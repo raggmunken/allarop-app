@@ -121,7 +121,7 @@ services:
       EMBED_INTERVAL_MS: 120000
       AI_IMAGE_CLASSIFY_INTERVAL_MS: 5000   # 2026-12-10 owner: Qwen4 fullt åt allarop, omgångarna går back-to-back
       AI_IMAGE_CLASSIFY_BATCH: 16   # bilder krympta till 448 px (alpr /shrink) → ~1/4 tokens
-      AI_CLASSIFY_INTERVAL_MS: 30000
+      AI_CLASSIFY_INTERVAL_MS: 5000   # text först, back-to-back
       AI_CLASSIFY_BATCH: 40
       # ── Valfritt (degraderar snällt om tomt) ──
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}

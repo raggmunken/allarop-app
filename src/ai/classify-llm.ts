@@ -296,11 +296,13 @@ export async function llmClassifyPass(limit = Number(process.env.AI_CLASSIFY_BAT
        AND (category_conf IS NULL OR category_conf NOT IN ('llm','learned'))
        AND category_conf IS DISTINCT FROM 'human'  -- mänskligt facit granskas aldrig om av AI:n
        AND NOT (house || '/' || external_id = ANY($2::text[]))
-       AND NOT EXISTS (SELECT 1 FROM media m WHERE m.house=i.house AND m.owner_type='item'
-                         AND m.owner_external_id=i.external_id AND m.kind='image')
+       -- 2026-12-10 text först för ALLA (lokal Qwen4: 40 objekt/anrop vs 16 bilder/anrop).
+       -- AI_TEXT_FIRST=0 → bara objekt utan bild som förr (vision tar resten).
+       AND ($3::boolean OR NOT EXISTS (SELECT 1 FROM media m WHERE m.house=i.house AND m.owner_type='item'
+                         AND m.owner_external_id=i.external_id AND m.kind='image'))
      ORDER BY category_conflict DESC, cat_conf_rank(category_conf) ASC, ends_at ASC NULLS LAST
      LIMIT $1`,
-    [limit * 5, [...attempted]],
+    [limit * 5, [...attempted], process.env.AI_TEXT_FIRST !== "0"],
   );
   const remaining = async (): Promise<number> => {
     const r = await pool.query<{ n: string }>(
@@ -461,7 +463,8 @@ async function selectVisionCandidates(limit: number, includeLearned: boolean): P
      FROM items i
      WHERE i.status='active' AND i.title IS NOT NULL
        AND i.house NOT IN (SELECT jsonb_array_elements_text(value::jsonb) FROM settings WHERE key='hidden_houses')  -- dolda hus syns inte → ingen LLM-tid på dem
-       AND (i.category_conf IS NULL OR i.category_conf <> 'llm')
+       AND (i.category_conf IS NULL OR i.category_conf <> 'llm' OR i.category = 'ovrigt/diverse')
+       ${process.env.AI_TEXT_FIRST !== "0" ? "AND i.category = 'ovrigt/diverse' AND i.category_conf IN ('llm','learned')  -- text först: vision bara där texten gav upp" : ""}
        AND i.category_conf IS DISTINCT FROM 'human'  -- mänskligt facit granskas aldrig om av AI:n
        AND ($3 OR i.category_conf IS DISTINCT FROM 'learned')
        AND NOT (i.house || '/' || i.external_id = ANY($2::text[]))
