@@ -16,19 +16,9 @@ export interface GakHouseConfig {
 }
 
 export const GAK_HOUSES: GakHouseConfig[] = [
-  {
-    house: "gak",
-    name: "Göteborgs Auktionskammare",
-    seller: "Göteborgs Auktionskammare",
-    baseUrl: "https://goteborgsauktionskammare.se",
-    domain: "goteborgsauktionskammare.se",
-    location: "Göteborg", // Kullegata 6, 436 32 Askim (husets egen sajt, 2026-12)
-  },
-  {
-    house: "auktionskammaren",
-    name: "Auktionskammaren",
-    seller: "Auktionskammaren",
-    baseUrl: "https://auktionskammaren.se",
-    domain: "auktionskammaren.se",
-  },
+  { house: "gak", name: "Göteborgs Auktionskammare", seller: "Göteborgs Auktionskammare", baseUrl: "https://goteborgsauktionskammare.se", domain: "goteborgsauktionskammare.se", location: "Göteborg" },
+  { house: "auktionskammaren", name: "Auktionskammaren", seller: "Auktionskammaren", baseUrl: "https://auktionskammaren.se", domain: "auktionskammaren.se" },
+  { house: "sweakronan", name: "Sweakronan Auktion", seller: "Sweakronan Auktion", baseUrl: "https://auktion.sweakronan.se", domain: "auktion.sweakronan.se" },
+  { house: "karlskoga", name: "Karlskoga Auktionsverk AB", seller: "Karlskoga Auktionsverk AB", baseUrl: "http://www.karlskogaauktionsverk.se", domain: "karlskogaauktionsverk.se" },
+  { house: "kronofogden-stockholm", name: "Kronofogdemyndigheten i Stockholm", seller: "Kronofogdemyndigheten i Stockholm", baseUrl: "http://kronofogden.se/auktionstorget", domain: "kronofogden.se" },
 ];

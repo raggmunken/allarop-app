@@ -49,6 +49,11 @@ import { PantbankenConnector, HOUSE as HOUSE_PANTBANKEN } from "./connectors/pan
 import { BudiConnector, HOUSE as HOUSE_BUDI } from "./connectors/budi/index.ts";
 import { VaxxaConnector, HOUSE as HOUSE_VAXXA } from "./connectors/vaxxa/index.ts";
 import { AuktionaConnector, HOUSE as HOUSE_AUKTIONA } from "./connectors/auktiona/index.ts";
+import { CATALOG } from "./connectors/catalog.ts";
+import { BarnebysConnector } from "./connectors/barnebys/index.ts";
+import { BARNEBYS_HOUSES } from "./connectors/barnebys/houses.ts";
+import { GenericConnector } from "./connectors/generic/index.ts";
+import { GENERIC_HOUSES } from "./connectors/generic/houses.ts";
 import { feeModelFor } from "./fees/rules.ts";
 import { closePool, initSchema } from "./db/pool.ts";
 import { enrichedItemIds, galleryEnrichedItemIds, loadRawItems, priceHistory, rawFieldSeed, searchItems, upsertHouse } from "./db/repo.ts";
@@ -196,6 +201,20 @@ async function ensureTraderaHouse(): Promise<void> {
   await upsertHouse("tradera", "Tradera", "tradera.com", feeModelFor("tradera"));
 }
 
+/**
+ * Registrera ALLA hus i den centrala katalogen (232) i DB:n. De med dedikerad
+ * connector har redan en rad (upsertHouse är idempotent); de övriga (barnebys/
+ * generic/GAK-plattformen) får sin rad här så de syns i källfilter/SEO.
+ */
+async function ensureCatalogHouses(): Promise<void> {
+  for (const h of CATALOG) {
+    // Alla aktiva hus registreras (även utan sajt → tomt domain). no_site/unreachable
+    // hus registreras inte (de har ingen källa att hämta ifrån).
+    if (h.status !== "active") continue;
+    await upsertHouse(h.key, h.name, h.domain, feeModelFor(h.key));
+  }
+}
+
 /** Registrera alla hus på GAK-plattformen (Göteborgs Auktionskammare, Auktionskammaren ...). */
 async function ensureGakHouses(): Promise<void> {
   for (const h of GAK_HOUSES) {
@@ -230,6 +249,7 @@ async function main(): Promise<void> {
       await ensureBudiHouse();
       await ensureVaxxaHouse();
       await ensureAuktionaHouse();
+      await ensureCatalogHouses();
       console.log(
         "Schema initierat och hus registrerade (Tovek, Auctionet, Riksauktioner, Fabeo, Bukowskis, BNA, Klaravik, Blinto, PS Auction, Retrade, Netauktion, Kronofogden, Junora, Frivio, Sikö, Upplands, GAK, Auktionskammaren, Metropol, Pantbanken, Budi, Vaxxa, Auktiona + Bidflow: Sajab, Effecta, Effecta Maskin, Haraldssons).",
       );
@@ -276,6 +296,7 @@ async function main(): Promise<void> {
       await ensureVaxxaHouse();
       await ensureAuktionaHouse();
       await ensureTraderaHouse();
+      await ensureCatalogHouses();
       const connector = new TovekConnector();
       const flatSources = [
         new AuctionetConnector(),
@@ -345,6 +366,12 @@ async function main(): Promise<void> {
         }),
         // Auktiona: konkurs/likvidation (gobid), öppet Firestore REST. External-läge.
         new AuktionaConnector(),
+        // Barnebys/Skeleton-plattformen (27 hus): SSR-Next.js, config-driven.
+        // Hemsidan länkar alla /{locale}/inventories/{slug}_{id}; JSON-LD bär pris+sluttid.
+        ...BARNEBYS_HOUSES.map((h) => new BarnebysConnector(h)),
+        // Generic/long-tail (122 hus): WordPress + småsajter + nextjs-utan-connector.
+        // Upptäcka objektlänkar ur hemsidan, läs JSON-LD/HTML. useBrowser → CloakBrowser.
+        ...GENERIC_HOUSES.map((h) => new GenericConnector(h)),
       ];
       const controller = new AbortController();
       process.on("SIGINT", () => {
