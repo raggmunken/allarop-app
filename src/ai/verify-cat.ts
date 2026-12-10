@@ -33,7 +33,34 @@ async function ensureSchema(): Promise<void> {
   if (schemaReady) return;
   await pool.query(`ALTER TABLE items ADD COLUMN IF NOT EXISTS cat_verified_at TIMESTAMPTZ`);
   await pool.query(`ALTER TABLE items ADD COLUMN IF NOT EXISTS cat_verify_rejects INTEGER NOT NULL DEFAULT 0`);
+  await pool.query(`ALTER TABLE items ADD COLUMN IF NOT EXISTS cat_rejected TEXT`);
   schemaReady = true;
+}
+
+/** Ett nej: ta bort de felaktiga kategoriernas röster för objektets titel-tokens ur lexikonet
+ * och flytta objektet till ovrigt/diverse, så att den lokala modellen väljer på nytt. */
+async function learnFromNo(rejected: { id: string; title: string; category: string }[]): Promise<void> {
+  const tokensOf = (await import("../categories/learned.ts")).tokensOf;
+  const tokens: string[] = [];
+  const cats: string[] = [];
+  for (const r of rejected) {
+    for (const t of tokensOf(r.title)) { tokens.push(t); cats.push(r.category); }
+  }
+  if (tokens.length) {
+    await pool.query(
+      `UPDATE learned_tokens lt SET seen = lt.seen - u.n
+         FROM (SELECT t, c, count(*) AS n FROM unnest($1::text[], $2::text[]) AS u(t, c) GROUP BY t, c) u
+        WHERE lt.token = u.t AND lt.category = u.c`,
+      [tokens, cats],
+    );
+    await pool.query(`DELETE FROM learned_tokens WHERE seen <= 0`);
+  }
+  await pool.query(
+    `UPDATE items SET cat_verified_at=NULL, cat_rejected=category, category='ovrigt/diverse',
+            category_conf='text', cat_verify_rejects=cat_verify_rejects+1
+     WHERE id = ANY($1::bigint[]) AND category_conf IS DISTINCT FROM 'human'`,
+    [rejected.map((r) => r.id)],
+  );
 }
 
 export interface VerifyPassResult { checked: number; rejected: number; remaining: number }
@@ -46,8 +73,9 @@ export async function verifyCategoriesPass(limit = Number(process.env.CAT_VERIFY
      FROM items
      WHERE status='active' AND title IS NOT NULL AND category IS NOT NULL
        AND category NOT LIKE 'ovrigt/%'
-       AND category_conf IN ('llm','learned','house')
+       AND category_conf IS DISTINCT FROM 'human'
        AND cat_verified_at IS NULL
+       AND (cat_rejected IS NULL OR category IS DISTINCT FROM cat_rejected)
        AND house NOT IN (SELECT jsonb_array_elements_text(value::jsonb) FROM settings WHERE key='hidden_houses')
      ORDER BY ends_at ASC NULLS LAST
      LIMIT $1`,
@@ -96,12 +124,7 @@ export async function verifyCategoriesPass(limit = Number(process.env.CAT_VERIFY
   });
   if (okIds.length) await pool.query(`UPDATE items SET cat_verified_at=now() WHERE id = ANY($1::bigint[])`, [okIds]);
   // Nej → tillbaka till den lokala klassningen (conf 'text' plockas av textpasset).
-  if (badIds.length)
-    await pool.query(
-      `UPDATE items SET cat_verified_at=now(), cat_verify_rejects=cat_verify_rejects+1, category_conf='text'
-       WHERE id = ANY($1::bigint[]) AND category_conf IS DISTINCT FROM 'human'`,
-      [badIds],
-    );
+  if (badIds.length) await learnFromNo(rows.filter((r) => badIds.includes(r.id)));
   const left = await pool.query<{ n: string }>(
     `SELECT count(*) n FROM items WHERE status='active' AND category_conf IN ('llm','learned','house')
        AND category NOT LIKE 'ovrigt/%' AND cat_verified_at IS NULL
