@@ -1051,6 +1051,18 @@ main#main-content>.wrap>h1{font-size:clamp(28px,3.6vw,40px);line-height:1.12;let
 }
 .dall{white-space:nowrap}
 .ds-sum .tot span:first-child{font-family:var(--ds-body);letter-spacing:0}
+
+/* sticky stacking: header (and its mobile menu) always above the filter bar */
+nav,nav.top{z-index:60!important}
+@media(max-width:1023px){
+  .fpanel{position:static!important;top:auto!important;z-index:auto!important;background:var(--ds-lowest)!important;backdrop-filter:none!important}
+  #controls{scroll-margin-top:72px}
+}
+@media(max-width:767px){
+  nav.scrolled .logo .logotext{display:none}
+  nav.scrolled .navsearch{margin:0 8px}
+  .ds-mnav.open{max-height:calc(100dvh - 56px);overflow-y:auto;box-shadow:0 12px 24px -16px rgba(0,31,52,.35)}
+}
 </style>
 </head>
 <body>
