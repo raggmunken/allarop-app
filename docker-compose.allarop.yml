@@ -90,6 +90,8 @@ services:
       LOCAL_LLM_URL: http://172.17.0.1:18802/v1/chat/completions
       LOCAL_LLM_MODEL: Qwen4-35B-A3B
       LOCAL_LLM_TIMEOUT_MS: 600000
+      # Kategorikontroll ja/nej via NVIDIA:s gratis-API (owner 2026-12-10). Nyckeln i .env.prod.
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
       # alpr-sidecaren (e5-base text + DINOv3 bild) på Dells CPU, port 8099 via tunneln.
       ALPR_URL: http://172.17.0.1:18099
       # ── Throttle (snålt, bakgrund) ──

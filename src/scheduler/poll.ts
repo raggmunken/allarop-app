@@ -45,6 +45,7 @@ import {
 } from "./pipeline.ts";
 import { flush as flushIndexNow } from "./indexnow.ts";
 import { llmConfigured } from "../ai/llm-local.ts";
+import { catVerifyConfigured, verifyCategoriesPass } from "../ai/verify-cat.ts";
 
 const FULL_REFRESH_MS = Number(process.env.FULL_REFRESH_MS ?? 1_800_000); // 30 min
 /** Loopens grundtakt — finaste pollintervallet (sista minuten pollas var 10:e s). */
@@ -349,6 +350,8 @@ export async function runScheduler(
   let lastBackfill = 0;
   let lastLlmClassify = 0;
   let llmRunning = false;
+  let verifyRunning = false;
+  let lastCatVerify = 0;
   let lastImageClassify = 0;
   let imageClassifyRunning = false;
   let lastConflictBackfill = 0;
@@ -459,6 +462,20 @@ export async function runScheduler(
           .catch((e) => log(`llm-klassning fel: ${(e as Error).message}`))
           .finally(() => {
             llmRunning = false;
+          });
+      }
+
+      // Kategorikontroll (ja/nej) med NVIDIA:s gratis-modell; nej → tillbaka till klassningen.
+      if (!verifyRunning && catVerifyConfigured() && now - lastCatVerify >= Number(process.env.CAT_VERIFY_INTERVAL_MS ?? 10_000)) {
+        lastCatVerify = now;
+        verifyRunning = true;
+        void verifyCategoriesPass()
+          .then((r) => {
+            if (r && r.checked > 0) log(`kategorikontroll: ${r.checked} granskade, ${r.rejected} fel → omklassas, ${r.remaining} kvar`);
+          })
+          .catch((e) => log(`kategorikontroll fel: ${(e as Error).message}`))
+          .finally(() => {
+            verifyRunning = false;
           });
       }
 
