@@ -28,6 +28,8 @@ export interface PantItem {
   /** Budledarens alias, eller null om inga bud. Pantbanken exponerar aliaset (ej id). */
   leaderName: string | null;
   endsAt: string | null; // ISO UTC
+  /** Säljande kontor ur shop-kortet (t.ex. "Fridhemsplan"). */
+  office?: string | null;
 }
 
 /** Avkoda de fåtaliga HTML-entiteter som kan förekomma; rå-HTML är annars UTF-8. */
@@ -165,6 +167,9 @@ export function parseShopListing(html: string): { items: PantItem[]; total: numb
     const auctionNumber = links.find((l) => /^SE[\w.]+$/i.test(l)) ?? null;
     const price = links.find((l) => /\d\s*kr$/i.test(l)) ?? null;
     const closes = (/(\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})?)/.exec(seg) ?? [])[1] ?? null;
+    // Kortets två första <span>-rader: "Kategori / Under" och kontoret.
+    const spans = [...seg.matchAll(/<span[^>]*>\s*([^<]{2,60}?)\s*<\/span>/g)].map((m) => decode(m[1]!));
+    const office = spans.find((t, i) => i > 0 && spans[i - 1]!.includes(" / ") && !/\d/.test(t)) ?? null;
     let image: string | null = null;
     if (auctionNumber) {
       const esc = auctionNumber.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -181,6 +186,7 @@ export function parseShopListing(html: string): { items: PantItem[]; total: numb
       bidCount: 0,
       leaderName: null,
       endsAt: datetimeToIso(closes),
+      office,
     });
   }
   const offsets = [...html.matchAll(/\/auction\?length=(\d+)&amp;offset=(\d+)/g)].map((m) => Number(m[2]) + Number(m[1]));

@@ -23,6 +23,7 @@ import { regnrFrom } from "../vehicle/biluppgifter.ts";
 import { lexicon } from "../categories/learned.ts";
 import { toDataUrl } from "./imageverify.ts";
 import { PAID_MODEL, paidAllowed, currentUsage } from "./budget.ts";
+import { callLocalLlm, lastLocalError, llmConfigured, useLocalLlm } from "./llm-local.ts";
 
 const OR_URL = "https://openrouter.ai/api/v1/chat/completions";
 /**
@@ -216,6 +217,12 @@ export async function readPlate(imageDataUrl: string): Promise<string | null> {
 export let lastCallError = "";
 
 async function callModels(models: string[], content: unknown[], signal?: AbortSignal): Promise<string | null> {
+  // Lokal modell (ägarens Qwen4 via tunnel) när LOCAL_LLM_URL är satt - då aldrig OpenRouter.
+  if (useLocalLlm()) {
+    const text = await callLocalLlm(content, { signal });
+    if (text == null) lastCallError = lastLocalError;
+    return text;
+  }
   const key = process.env.OPENROUTER_API_KEY;
   if (!key) return null;
   // Budgetvakt: över taket → hoppa betalmodeller (gratis-kedjan, ":free", blir kvar).
@@ -275,7 +282,7 @@ export interface LlmPassResult {
  * in i lexikonet. Null när nyckel saknas eller alla modeller fallerar.
  */
 export async function llmClassifyPass(limit = Number(process.env.AI_CLASSIFY_BATCH ?? 40)): Promise<LlmPassResult | null> {
-  if (!process.env.OPENROUTER_API_KEY) return null;
+  if (!llmConfigured()) return null;
   if (attempted.size > 20_000) attempted.clear(); // tak - hellre omförsök än obegränsad tillväxt
   await lexicon.ensureLoaded();
 
@@ -285,6 +292,7 @@ export async function llmClassifyPass(limit = Number(process.env.AI_CLASSIFY_BAT
     `SELECT house, external_id, title, left(description, 500) AS description
      FROM items i
      WHERE status='active' AND title IS NOT NULL
+       AND house NOT IN (SELECT jsonb_array_elements_text(value::jsonb) FROM settings WHERE key='hidden_houses')  -- dolda hus syns inte → ingen LLM-tid på dem
        AND (category_conf IS NULL OR category_conf NOT IN ('llm','learned'))
        AND category_conf IS DISTINCT FROM 'human'  -- mänskligt facit granskas aldrig om av AI:n
        AND NOT (house || '/' || external_id = ANY($2::text[]))
@@ -297,6 +305,7 @@ export async function llmClassifyPass(limit = Number(process.env.AI_CLASSIFY_BAT
   const remaining = async (): Promise<number> => {
     const r = await pool.query<{ n: string }>(
       `SELECT count(*) n FROM items WHERE status='active'
+         AND house NOT IN (SELECT jsonb_array_elements_text(value::jsonb) FROM settings WHERE key='hidden_houses')
          AND (category_conf IS NULL OR category_conf NOT IN ('llm','learned'))
          AND category_conf IS DISTINCT FROM 'human'`,
     );
@@ -451,6 +460,7 @@ async function selectVisionCandidates(limit: number, includeLearned: boolean): P
              ORDER BY m.sort NULLS LAST LIMIT 1) AS image
      FROM items i
      WHERE i.status='active' AND i.title IS NOT NULL
+       AND i.house NOT IN (SELECT jsonb_array_elements_text(value::jsonb) FROM settings WHERE key='hidden_houses')  -- dolda hus syns inte → ingen LLM-tid på dem
        AND (i.category_conf IS NULL OR i.category_conf <> 'llm')
        AND i.category_conf IS DISTINCT FROM 'human'  -- mänskligt facit granskas aldrig om av AI:n
        AND ($3 OR i.category_conf IS DISTINCT FROM 'learned')
@@ -548,6 +558,7 @@ export async function classifyVisionBatch(batch: VisionRow[]): Promise<{ sent: n
 async function remainingVision(): Promise<number> {
   const r = await pool.query<{ n: string }>(
     `SELECT count(*) n FROM items WHERE status='active'
+       AND house NOT IN (SELECT jsonb_array_elements_text(value::jsonb) FROM settings WHERE key='hidden_houses')
        AND (category_conf IS NULL OR category_conf <> 'llm')
        AND category_conf IS DISTINCT FROM 'human'`,
   );
@@ -559,7 +570,7 @@ async function remainingVision(): Promise<number> {
  * Resultat conf='llm' + lärs in i lexikonet. Null när nyckel saknas/alla modeller fallerar.
  */
 export async function llmClassifyImagePass(limit = Number(process.env.AI_IMAGE_CLASSIFY_BATCH ?? 10)): Promise<LlmImagePassResult | null> {
-  if (!process.env.OPENROUTER_API_KEY) return null;
+  if (!llmConfigured()) return null;
   if (imageAttempted.size > 20_000) imageAttempted.clear();
   await lexicon.ensureLoaded();
   // Löpande underhåll: lexikonets 'learned' är färdigt → betala bara för det eleven inte kan.

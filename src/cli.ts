@@ -72,6 +72,7 @@ import { startApi } from "./api/server.ts";
 import { reconSite, summarizeProfile } from "./recon/capture.ts";
 import { crawlTraderaActiveAll, crawlTraderaSold, crawlTraderaActiveTrain, crawlTraderaActiveSweep } from "./connectors/tradera/index.ts";
 import { closeBrowser } from "./browser/cloak.ts";
+import { llmConfigured } from "./ai/llm-local.ts";
 
 const args = process.argv.slice(2);
 const cmd = args[0];
@@ -704,7 +705,7 @@ async function main(): Promise<void> {
     // Bulk-ikappkörning av BILD+TEXT-klassningen (betald billig vision-modell, parallella
     // disjunkta batchar, budgetvakt). Kör tills allt aktivt är LLM-facit eller taket nås.
     case "vision-classify": {
-      if (!process.env.OPENROUTER_API_KEY) {
+      if (!llmConfigured()) {
         console.error("OPENROUTER_API_KEY saknas (lägg i .env).");
         process.exit(1);
       }
@@ -716,7 +717,7 @@ async function main(): Promise<void> {
     // Bulk-ikappkörning av LLM-klassningen (schemaläggaren tar sedan nytillkomna
     // löpande). Kör tills eftersläpet är tomt eller modellerna slutar svara.
     case "llm-classify": {
-      if (!process.env.OPENROUTER_API_KEY) {
+      if (!llmConfigured()) {
         console.error("OPENROUTER_API_KEY saknas (lägg i .env).");
         process.exit(1);
       }

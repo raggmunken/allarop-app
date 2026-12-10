@@ -11,6 +11,8 @@ export interface GakHouseConfig {
   seller: string;
   baseUrl: string;
   domain: string;
+  /** Husets ort när objekten saknar egen (en enda försäljningsadress). */
+  location?: string;
 }
 
 export const GAK_HOUSES: GakHouseConfig[] = [
@@ -20,6 +22,7 @@ export const GAK_HOUSES: GakHouseConfig[] = [
     seller: "Göteborgs Auktionskammare",
     baseUrl: "https://goteborgsauktionskammare.se",
     domain: "goteborgsauktionskammare.se",
+    location: "Göteborg", // Kullegata 6, 436 32 Askim (husets egen sajt, 2026-12)
   },
   {
     house: "auktionskammaren",

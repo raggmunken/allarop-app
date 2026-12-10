@@ -20,6 +20,7 @@ import { classifyVisionBatch } from "../ai/classify-llm.ts";
 import type { QueryExpansion } from "../ai/search-expand.ts";
 import { pool } from "./pool.ts";
 import { addEnded, addInserted } from "../scheduler/indexnow.ts";
+import { llmConfigured } from "../ai/llm-local.ts";
 
 export async function upsertHouse(
   key: string,
@@ -306,6 +307,7 @@ const FYND_PCT = `CASE
       AND i.est_p75 <= i.est_p25 * ${FYND_MAX_SPREAD}
       AND ${CUR_SEK} > 0 AND ${CUR_SEK} < i.est_p25
       AND i.ends_at IS NOT NULL AND i.ends_at <= now() + interval '${FYND_WINDOW_H} hours'
+      AND i.reserve_status IS DISTINCT FROM 'not_met'
     THEN round((i.est_value_sek - ${CUR_SEK})::numeric / i.est_value_sek * 100)
     ELSE NULL END`;
 
@@ -1297,6 +1299,23 @@ export async function finalizeEndedItem(
 }
 
 /**
+ * Objekt UTAN sluttid (BNA, Kronofogden, GAK-katalogens äldre kort …) avslutas aldrig av
+ * finalizePastDue. Har källans katalogsvep inte sett dem på STALE_DAYS dygn finns de inte
+ * längre hos källan → markera avslutade. Körs bara efter ett lyckat svep av huset, och
+ * marginalen täcker att svepet är rullande (flera cykler) och kortare källavbrott.
+ * Ingen price_history-rad: slutpriset är okänt för de här objekten.
+ */
+export async function finalizeStale(house: string, staleDays = 3): Promise<number> {
+  const res = await pool.query(
+    `UPDATE items SET status='ended'
+     WHERE house=$1 AND status='active' AND ends_at IS NULL
+       AND last_seen < now() - ($2 || ' days')::interval`,
+    [house, String(staleDays)],
+  );
+  return res.rowCount ?? 0;
+}
+
+/**
  * Backstop: finalisera aktiva objekt vars sluttid passerat med marginal
  * (graceMs) — fångar objekt som inte längre returneras av live-pollen.
  * Marginalen skyddar mot soft-close (max 2 min förlängning).
@@ -1609,7 +1628,7 @@ export async function nextCategorizationCard(
   // FÖRE reject-till-LLM-fixen, 2026-08-01) eller ett aldrig klassat objekt ur den stora
   // bakgrundskön. Innan kortet visas: ge det EN riktig LLM-chans direkt, precis som ett
   // avslag gör, så granskaren aldrig ser ett blankt kort utan något att ta ställning till.
-  if (!r.category_conf && process.env.OPENROUTER_API_KEY) {
+  if (!r.category_conf && llmConfigured()) {
     await classifyVisionBatch([
       { house: r.house, external_id: r.external_id, title: r.title, description: r.description, image: r.image },
     ]).catch(() => null);
@@ -1677,7 +1696,7 @@ export async function decideCategorization(
     // kön genast reflekterar ett äkta LLM-omdöme, inte husets/textens gamla gissning.
     // Tyst no-op utan nyckel (matchar classify-llm.ts:s övriga AI-pass) eller om
     // objektet försvunnit under tiden.
-    if (process.env.OPENROUTER_API_KEY) {
+    if (llmConfigured()) {
       const r = await pool.query<{ title: string; description: string | null; image: string | null }>(
         `SELECT title, left(description,400) AS description,
                 (SELECT m.url FROM media m WHERE m.house=$1 AND m.owner_type='item'

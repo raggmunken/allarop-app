@@ -9,6 +9,7 @@
 import { pool } from "../db/pool.ts";
 import { TAXONOMY } from "../categories/taxonomy.ts";
 import { callLlm } from "./classify-llm.ts";
+import { llmConfigured } from "./llm-local.ts";
 
 export interface QueryExpansion {
   synonyms: string[]; // andra ord för SAMMA sak (inkl. eng/varianter)
@@ -110,7 +111,7 @@ export async function expandQuery(q: string): Promise<QueryExpansion | null> {
     [norm],
   );
   if (cached.rows[0]) return cached.rows[0];
-  if (!process.env.OPENROUTER_API_KEY) return null;
+  if (!llmConfigured()) return null;
 
   const deadline = AbortSignal.timeout(Number(process.env.SEARCH_EXPAND_TIMEOUT_MS) || EXPAND_TIMEOUT_MS);
   const text = await callLlm(buildExpandPrompt(norm), deadline);

@@ -56,7 +56,7 @@ export function mapItem(
     auctionExternalId: it.id,
     title: it.title,
     description: detail?.description ?? null,
-    location: null,
+    location: cfg.location ?? null,
     status: endedByTime ? "ended" : "active",
     endsAt: it.endsAt,
     minBid: null,

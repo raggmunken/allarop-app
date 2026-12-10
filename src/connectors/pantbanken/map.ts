@@ -44,7 +44,8 @@ export function mapItem(it: PantItem, detail: PantDetail | null = null, now = ne
     auctionExternalId: it.id,
     title: it.title,
     description: detail?.description ?? null, // Objektinformation-tabellen (berikas gradvis; upsertens COALESCE bevarar)
-    location: null,
+    // Kontoret ur kortet. Fridhemsplan = Stockholm (säkert); okända kontor sparas som de står.
+    location: it.office ? (it.office === "Fridhemsplan" ? "Stockholm, Fridhemsplan" : `Pantbanken ${it.office}`) : null,
     status: endedByTime ? "ended" : "active",
     endsAt: it.endsAt,
     minBid: it.minBid, // utropspris (inga bud) / nästa krav (har bud)

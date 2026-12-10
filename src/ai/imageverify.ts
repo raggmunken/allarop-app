@@ -15,6 +15,7 @@
  */
 
 import { PAID_MODEL, paidAllowed } from "./budget.ts";
+import { callLocalLlm, LOCAL_LLM_MODEL, llmConfigured, useLocalLlm } from "./llm-local.ts";
 
 const OR_URL = "https://openrouter.ai/api/v1/chat/completions";
 // Betald billig vision-modell först (snabb + träffsäker, ~0,2 öre/par); gratis som
@@ -44,7 +45,7 @@ export interface MatchVerdict {
 }
 
 export function hasApiKey(): boolean {
-  return !!process.env.OPENROUTER_API_KEY;
+  return llmConfigured();
 }
 
 /** Hämta bild → data-URL (undviker CDN-hotlink-skydd). Stor/ohämtbar → originet-URL. */
@@ -91,14 +92,18 @@ function parseVerdict(text: string, model: string): MatchVerdict | null {
  * obrukbart svar från alla modeller - anroparen cachar då INGET och kan försöka senare.
  */
 export async function verifySameObject(a: VerifyInput, b: VerifyInput): Promise<MatchVerdict | null> {
-  const key = process.env.OPENROUTER_API_KEY;
-  if (!key) return null;
+  if (!llmConfigured()) return null;
   const [imgA, imgB] = await Promise.all([toDataUrl(a.image), toDataUrl(b.image)]);
   const content = [
     { type: "text", text: buildPrompt(a, b) },
     { type: "image_url", image_url: { url: imgA } },
     { type: "image_url", image_url: { url: imgB } },
   ];
+  if (useLocalLlm()) {
+    const text = await callLocalLlm(content, { maxTokens: 120, signal: AbortSignal.timeout(60_000) });
+    return text ? parseVerdict(text, LOCAL_LLM_MODEL) : null;
+  }
+  const key = process.env.OPENROUTER_API_KEY as string;
   // Budgetvakt: över taket → bara gratis-modeller kvar i kedjan.
   const usable = (await paidAllowed()) ? MODELS : MODELS.filter((m) => m.endsWith(":free"));
   for (const model of usable) {

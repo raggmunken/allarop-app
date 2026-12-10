@@ -85,6 +85,12 @@ services:
     environment:
       DATABASE_URL: postgres://allarop:${POSTGRES_PASSWORD}@db:5432/allarop
       SKIP_SCHEMA_INIT: "1"   # 2026-12-10: schema körs bara av migrate
+      # ── Lokala modeller på Dell (owner 2026-12-10): omvänd SSH-tunnel till 172.17.0.1 ──
+      # Qwen4-35B-A3B (Arc, 8802) för kategorisering/bild/plåt/sökexpansion; ALDRIG OpenRouter.
+      LOCAL_LLM_URL: http://172.17.0.1:18802/v1/chat/completions
+      LOCAL_LLM_MODEL: Qwen4-35B-A3B
+      # alpr-sidecaren (e5-base text + DINOv3 bild) på Dells CPU, port 8099 via tunneln.
+      ALPR_URL: http://172.17.0.1:18099
       # ── Throttle (snålt, bakgrund) ──
       FULL_REFRESH_MS: 1800000     # katalog-refresh var 30:e min
       BASE_TICK_MS: 30000          # grundtick 30s (default 10s)
@@ -111,10 +117,10 @@ services:
       KRONOFOGDEN_ENRICH_PER_SWEEP: 60
       PSAUCTION_ENRICH_PER_SWEEP: 20
       # ── Embedding: ingen alpr → alprAvailable()=false → no-op. Långa intervall för säkerhets skull ──
-      EMBED_INTERVAL_MS: 86400000
-      AI_IMAGE_CLASSIFY_INTERVAL_MS: 86400000
-      AI_CLASSIFY_INTERVAL_MS: 1800000
-      AI_CLASSIFY_BATCH: 20
+      EMBED_INTERVAL_MS: 120000
+      AI_IMAGE_CLASSIFY_INTERVAL_MS: 900000
+      AI_CLASSIFY_INTERVAL_MS: 300000
+      AI_CLASSIFY_BATCH: 40
       # ── Valfritt (degraderar snällt om tomt) ──
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_TEXT_MODEL: ${OPENROUTER_TEXT_MODEL:-}
@@ -145,6 +151,12 @@ services:
     environment:
       DATABASE_URL: postgres://allarop:${POSTGRES_PASSWORD}@db:5432/allarop
       SKIP_SCHEMA_INIT: "1"   # 2026-12-10: schema körs bara av migrate
+      # ── Lokala modeller på Dell (owner 2026-12-10): omvänd SSH-tunnel till 172.17.0.1 ──
+      # Qwen4-35B-A3B (Arc, 8802) för kategorisering/bild/plåt/sökexpansion; ALDRIG OpenRouter.
+      LOCAL_LLM_URL: http://172.17.0.1:18802/v1/chat/completions
+      LOCAL_LLM_MODEL: Qwen4-35B-A3B
+      # alpr-sidecaren (e5-base text + DINOv3 bild) på Dells CPU, port 8099 via tunneln.
+      ALPR_URL: http://172.17.0.1:18099
       PORT: 3000
       NODE_ENV: production
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?sätt ADMIN_PASSWORD i .env.prod}

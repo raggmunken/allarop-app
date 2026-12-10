@@ -15,6 +15,7 @@ import { pool } from "../db/pool.ts";
 import {
   finalizeEndedItem,
   finalizePastDue,
+  finalizeStale,
   updateItemEndsAt,
   upsertBids,
   upsertItem,
@@ -43,6 +44,7 @@ import {
   sweepFlatActive,
 } from "./pipeline.ts";
 import { flush as flushIndexNow } from "./indexnow.ts";
+import { llmConfigured } from "../ai/llm-local.ts";
 
 const FULL_REFRESH_MS = Number(process.env.FULL_REFRESH_MS ?? 1_800_000); // 30 min
 /** Loopens grundtakt — finaste pollintervallet (sista minuten pollas var 10:e s). */
@@ -300,6 +302,9 @@ async function runFullRefresh(
     try {
       const r = await sweepFlatActive(fs, FLAT_SWEEP_PAGES);
       flatItems += r.items;
+      // Lyckat svep → objekt utan sluttid som källan slutat lista avslutas (se finalizeStale).
+      const stale = await finalizeStale(fs.house);
+      if (stale) log(`inaktuella (${fs.house}): ${stale} objekt utan sluttid ej sedda på 3 dygn → avslutade`);
     } catch (e) {
       log(`flat-svep fel (${fs.house}): ${(e as Error).message}`);
     }
@@ -443,7 +448,7 @@ export async function runScheduler(
       // LLM-klassning av nyckelords-missar (conf='none') - en batch per intervall, i
       // BAKGRUNDEN (LLM-svar kan ta ~min; grundticken får inte blockeras). Tyst no-op
       // utan OPENROUTER_API_KEY.
-      if (!llmRunning && process.env.OPENROUTER_API_KEY && now - lastLlmClassify >= AI_CLASSIFY_INTERVAL_MS) {
+      if (!llmRunning && llmConfigured() && now - lastLlmClassify >= AI_CLASSIFY_INTERVAL_MS) {
         lastLlmClassify = now;
         llmRunning = true;
         void llmClassifyPass()
@@ -459,7 +464,7 @@ export async function runScheduler(
 
       // Bild-klassning av objekt där texten inte räckte (LLM sa "diverse"/inget svar):
       // vision-modellen tittar på annonsbilden. Färre anrop (dyrare payload).
-      if (!imageClassifyRunning && process.env.OPENROUTER_API_KEY && now - lastImageClassify >= AI_IMAGE_CLASSIFY_INTERVAL_MS) {
+      if (!imageClassifyRunning && llmConfigured() && now - lastImageClassify >= AI_IMAGE_CLASSIFY_INTERVAL_MS) {
         lastImageClassify = now;
         imageClassifyRunning = true;
         void llmClassifyImagePass()
@@ -504,7 +509,7 @@ export async function runScheduler(
 
       // Plåtläsning: fordon utan regnr i text → läs skylten ur bilden (gratis vision),
       // korsvalidera mot märket. Höjer täckningen bortom vad annonstexten avslöjar.
-      if (!plateRunning && process.env.OPENROUTER_API_KEY && now - lastPlateRead >= PLATE_READ_INTERVAL_MS) {
+      if (!plateRunning && llmConfigured() && now - lastPlateRead >= PLATE_READ_INTERVAL_MS) {
         lastPlateRead = now;
         plateRunning = true;
         void readPlatePass()
