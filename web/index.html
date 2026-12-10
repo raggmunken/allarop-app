@@ -1081,6 +1081,18 @@ h1,h2,h3,.rp-h,.dhead h3,.gridhead h3{letter-spacing:-.015em}
 header.hero h1{letter-spacing:-.6px}
 .num,.val,.countdown,.amt,.tot,.cprice,.ds-mono,.ds-sum .v,.ds-table td.m,.ds-dl.row dd,.cends{font-variant-numeric:tabular-nums;letter-spacing:0}
 .card .pricerow .total .val{font-weight:700}
+
+/* ---------- reservpris: uppnått = grönt, inget reservpris = blått (owner 2026-12-10) ---------- */
+.rpill.met{background:#15803d!important;color:#fff!important;box-shadow:0 2px 8px -2px rgba(21,128,61,.6)}
+.rpill.none{background:#1d4ed8!important;color:#fff!important;font-weight:600!important;box-shadow:0 2px 8px -2px rgba(29,78,216,.6)}
+.rpill.no{background:rgba(28,26,22,.72)!important;color:#fff!important}
+.resv.met{background:#dcfce7!important;color:#15803d!important;font-weight:700!important}
+.resv.none{background:#dbeafe!important;color:#1d4ed8!important;font-weight:700!important}
+.resv.no{background:var(--ds-surface-variant,#eef0f3)!important;color:var(--ds-variant)!important}
+select.resvfilter{display:inline-block!important;appearance:auto;border-radius:999px!important;padding:8px 14px!important;
+  font-size:13px!important;font-weight:600!important;color:var(--ds-on-surface)!important;background:var(--ds-lowest)!important;
+  border:1px solid var(--ds-outline-variant)!important;cursor:pointer}
+select.resvfilter:focus-visible{outline:2px solid var(--ds-primary);outline-offset:2px}
 </style>
 </head>
 <body>
@@ -1231,7 +1243,7 @@ header.hero h1{letter-spacing:-.6px}
            När det återinförs: bygg om som custom-dropdown (likt Sortera) så det matchar
            designen - native <select> går ej att styla. Elementet behålls dolt så JS-handlern
            inte bryts. -->
-      <select class="resvfilter" id="reserveFilter" title="Filtrera på reservationspris" aria-label="Reservationspris" hidden>
+      <select class="resvfilter" id="reserveFilter" title="Filtrera på reservationspris" aria-label="Reservationspris">
         <option value="">Alla (reservpris)</option>
         <option value="met">Reservpris uppnått</option>
         <option value="not_met">Reservpris ej uppnått</option>
