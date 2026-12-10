@@ -118,7 +118,7 @@ services:
       PSAUCTION_ENRICH_PER_SWEEP: 20
       # ── Embedding: ingen alpr → alprAvailable()=false → no-op. Långa intervall för säkerhets skull ──
       EMBED_INTERVAL_MS: 120000
-      AI_IMAGE_CLASSIFY_INTERVAL_MS: 900000
+      AI_IMAGE_CLASSIFY_INTERVAL_MS: 300000   # 2026-12-10: lokal Qwen4 (1 slot) - ca 1/3 av tiden
       AI_CLASSIFY_INTERVAL_MS: 300000
       AI_CLASSIFY_BATCH: 40
       # ── Valfritt (degraderar snällt om tomt) ──
