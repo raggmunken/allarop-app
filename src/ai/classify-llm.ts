@@ -21,7 +21,7 @@ import { TAXONOMY } from "../categories/taxonomy.ts";
 import { ItemAttrs } from "../db/similar.ts";
 import { regnrFrom } from "../vehicle/biluppgifter.ts";
 import { lexicon } from "../categories/learned.ts";
-import { toDataUrl } from "./imageverify.ts";
+import { toDataUrl, toVisionDataUrl } from "./imageverify.ts";
 import { PAID_MODEL, paidAllowed, currentUsage } from "./budget.ts";
 import { callLocalLlm, lastLocalError, llmConfigured, useLocalLlm } from "./llm-local.ts";
 
@@ -504,7 +504,7 @@ async function writeVerdict(
 export async function classifyVisionBatch(batch: VisionRow[]): Promise<{ sent: number; classified: number } | null> {
   if (batch.length === 0) return { sent: 0, classified: 0 };
   const fetched = await Promise.all(
-    batch.map(async (r) => ({ r, url: r.image != null ? await toDataUrl(r.image, 900_000) : "" })),
+    batch.map(async (r) => ({ r, url: r.image != null ? await toVisionDataUrl(r.image) : "" })),
   );
   // Bara riktiga data-URL:er skickas - rå-URL-fallback betyder att INTE ENS VI kunde
   // hämta bilden → leverantören lär inte heller kunna → text-klassa de raderna.

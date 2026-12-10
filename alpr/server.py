@@ -271,3 +271,22 @@ async def ocr(request: Request):
         if txt and conf >= OCR_MIN_CONF:
             lines.append({"text": txt, "confidence": conf})
     return {"text": " ".join(l["text"] for l in lines), "lines": lines}
+
+
+@app.post("/shrink")
+async def shrink(request: Request):
+    """Krymp en bild (rå bytes in) så längsta sidan blir högst ?max= px (default 448) och
+    returnera JPEG-bytes. Används före vision-LLM:en: en fullstor bild kostar ~1000 tokens,
+    448 px räcker för att avgöra kategori och kostar ~1/4. Ogiltig bild → 400."""
+    from fastapi import Response
+    body = await request.body()
+    max_side = int(request.query_params.get("max", "448"))
+    img = cv2.imdecode(np.frombuffer(body, dtype=np.uint8), cv2.IMREAD_COLOR) if body else None
+    if img is None:
+        return Response(status_code=400)
+    h, w = img.shape[:2]
+    scale = max_side / max(h, w)
+    if scale < 1:
+        img = cv2.resize(img, (max(1, int(w * scale)), max(1, int(h * scale))), interpolation=cv2.INTER_AREA)
+    ok, out = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    return Response(content=out.tobytes() if ok else b"", media_type="image/jpeg", status_code=200 if ok else 500)

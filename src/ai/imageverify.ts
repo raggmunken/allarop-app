@@ -63,6 +63,34 @@ export async function toDataUrl(url: string, maxBytes = MAX_IMAGE_BYTES): Promis
   }
 }
 
+/**
+ * Som toDataUrl men krymper bilden till högst `maxSide` px via alpr-sidecarens /shrink
+ * (OpenCV) innan den går till vision-LLM:en: fullstor bild ≈ 1000 tokens hos Qwen4,
+ * 448 px räcker för kategori och kostar ~1/4. Sidecar nere/fel → originalet (toDataUrl).
+ */
+export async function toVisionDataUrl(url: string, maxSide = 448): Promise<string> {
+  const alpr = process.env.ALPR_URL;
+  if (!alpr) return toDataUrl(url, 900_000);
+  try {
+    const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return url;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length === 0 || buf.length > 8_000_000) return url;
+    const small = await fetch(`${alpr}/shrink?max=${maxSide}`, {
+      method: "POST", body: buf, headers: { "Content-Type": "application/octet-stream" },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (small.ok) {
+      const out = Buffer.from(await small.arrayBuffer());
+      if (out.length > 0) return `data:image/jpeg;base64,${out.toString("base64")}`;
+    }
+    const ct = (res.headers.get("content-type") ?? "image/jpeg").split(";")[0];
+    return buf.length <= 900_000 && ct?.startsWith("image/") ? `data:${ct};base64,${buf.toString("base64")}` : url;
+  } catch {
+    return url;
+  }
+}
+
 function buildPrompt(a: VerifyInput, b: VerifyInput): string {
   const cut = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
   return [

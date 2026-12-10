@@ -89,6 +89,7 @@ services:
       # Qwen4-35B-A3B (Arc, 8802) för kategorisering/bild/plåt/sökexpansion; ALDRIG OpenRouter.
       LOCAL_LLM_URL: http://172.17.0.1:18802/v1/chat/completions
       LOCAL_LLM_MODEL: Qwen4-35B-A3B
+      LOCAL_LLM_TIMEOUT_MS: 600000
       # alpr-sidecaren (e5-base text + DINOv3 bild) på Dells CPU, port 8099 via tunneln.
       ALPR_URL: http://172.17.0.1:18099
       # ── Throttle (snålt, bakgrund) ──
@@ -118,8 +119,9 @@ services:
       PSAUCTION_ENRICH_PER_SWEEP: 20
       # ── Embedding: ingen alpr → alprAvailable()=false → no-op. Långa intervall för säkerhets skull ──
       EMBED_INTERVAL_MS: 120000
-      AI_IMAGE_CLASSIFY_INTERVAL_MS: 300000   # 2026-12-10: lokal Qwen4 (1 slot) - ca 1/3 av tiden
-      AI_CLASSIFY_INTERVAL_MS: 300000
+      AI_IMAGE_CLASSIFY_INTERVAL_MS: 5000   # 2026-12-10 owner: Qwen4 fullt åt allarop, omgångarna går back-to-back
+      AI_IMAGE_CLASSIFY_BATCH: 16   # bilder krympta till 448 px (alpr /shrink) → ~1/4 tokens
+      AI_CLASSIFY_INTERVAL_MS: 30000
       AI_CLASSIFY_BATCH: 40
       # ── Valfritt (degraderar snällt om tomt) ──
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
@@ -155,6 +157,7 @@ services:
       # Qwen4-35B-A3B (Arc, 8802) för kategorisering/bild/plåt/sökexpansion; ALDRIG OpenRouter.
       LOCAL_LLM_URL: http://172.17.0.1:18802/v1/chat/completions
       LOCAL_LLM_MODEL: Qwen4-35B-A3B
+      LOCAL_LLM_TIMEOUT_MS: 600000
       # alpr-sidecaren (e5-base text + DINOv3 bild) på Dells CPU, port 8099 via tunneln.
       ALPR_URL: http://172.17.0.1:18099
       PORT: 3000
