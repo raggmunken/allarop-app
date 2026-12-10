@@ -112,8 +112,27 @@ export async function expandQuery(q: string): Promise<QueryExpansion | null> {
   );
   if (cached.rows[0]) return cached.rows[0];
   if (!llmConfigured()) return null;
+  // 2026-12-10: LLM-rundan ligger INTE längre på sökningens kritiska väg. Den lokala Qwen4:an
+  // har en slot och är ofta upptagen med klassning → 2,5 s-deadlinen slog till varje gång
+  // (och timeout cachas aldrig), dvs +2,5 s på VARJE ny sökterm. Nu: fyll cachen i
+  // bakgrunden med lång deadline; sökningen kör lexikalt + semantiskt direkt.
+  if (process.env.SEARCH_EXPAND_ASYNC !== "0") {
+    if (!inflight.has(norm)) {
+      inflight.add(norm);
+      void fillExpansion(norm, Number(process.env.SEARCH_EXPAND_BG_TIMEOUT_MS) || 180_000)
+        .catch(() => {})
+        .finally(() => inflight.delete(norm));
+    }
+    return null;
+  }
+  return fillExpansion(norm, Number(process.env.SEARCH_EXPAND_TIMEOUT_MS) || EXPAND_TIMEOUT_MS);
+}
 
-  const deadline = AbortSignal.timeout(Number(process.env.SEARCH_EXPAND_TIMEOUT_MS) || EXPAND_TIMEOUT_MS);
+const inflight = new Set<string>();
+
+/** En LLM-runda + cache-skrivning för en normaliserad term. Null = transient (ingen cache). */
+async function fillExpansion(norm: string, timeoutMs: number): Promise<QueryExpansion | null> {
+  const deadline = AbortSignal.timeout(timeoutMs);
   const text = await callLlm(buildExpandPrompt(norm), deadline);
   // Ingen färdig LLM-runda (deadline slog till eller alla modeller nere) → transient, cacha
   // ALDRIG (en tillfällig svacka får inte permanent döda expansionen för termen).

@@ -43,7 +43,10 @@ export const TAXONOMY: MainCat[] = [
       { key: "gravmaskin-lastare", label: "Grävmaskiner & Lastare" },
       { key: "truck", label: "Truckar" },
       { key: "industri-verkstad", label: "Industri & Verkstad" },
-      { key: "redskap", label: "Redskap & Utrustning" },
+      { key: "lyft-kran", label: "Lyftar, Kranar & Plattformar" },
+      { key: "container-bodar", label: "Containrar & Bodar" },
+      { key: "stallning-sakerhet", label: "Ställning & Byggsäkerhet" },
+      { key: "redskap", label: "Övriga redskap & utrustning" },
     ],
   },
   {
@@ -58,7 +61,8 @@ export const TAXONOMY: MainCat[] = [
   {
     key: "verktyg", label: "Verktyg & Maskiner", icon: "🔧",
     subs: [
-      { key: "handverktyg", label: "Hand- & Elverktyg" },
+      { key: "elverktyg", label: "Elverktyg" },
+      { key: "handverktyg", label: "Handverktyg" },
       { key: "verkstad", label: "Verkstadsutrustning" },
       { key: "kompressor-pump", label: "Kompressorer & Pumpar" },
     ],
@@ -66,7 +70,10 @@ export const TAXONOMY: MainCat[] = [
   {
     key: "bygg", label: "Bygg & Trädgård", icon: "🧱",
     subs: [
-      { key: "byggmaterial", label: "Byggmaterial" },
+      { key: "virke-skivor", label: "Virke, Skivor & Isolering" },
+      { key: "dorrar-fonster", label: "Dörrar & Fönster" },
+      { key: "el-vvs", label: "El & VVS" },
+      { key: "byggmaterial", label: "Övrigt byggmaterial" },
       { key: "golv-kakel-bad", label: "Golv, Kakel & Badrum" },
       { key: "tradgard", label: "Trädgård & Uteplats" },
     ],
@@ -74,7 +81,10 @@ export const TAXONOMY: MainCat[] = [
   {
     key: "konst", label: "Konst & Antikt", icon: "🎨",
     subs: [
-      { key: "konst-tavlor", label: "Konst & Tavlor" },
+      { key: "malningar", label: "Målningar" },
+      { key: "grafik-tryck", label: "Grafik, Litografi & Tryck" },
+      { key: "skulptur", label: "Skulptur" },
+      { key: "konst-tavlor", label: "Övrig konst & tavlor" },
       { key: "antikt", label: "Antikt" },
       { key: "design-retro", label: "Design & Retro" },
       { key: "mattor", label: "Mattor" },
@@ -83,7 +93,12 @@ export const TAXONOMY: MainCat[] = [
   {
     key: "smycken", label: "Smycken, Guld & Klockor", icon: "💎",
     subs: [
-      { key: "smycken-sub", label: "Smycken" },
+      { key: "ringar", label: "Ringar" },
+      { key: "halsband-hangen", label: "Halsband & Hängen" },
+      { key: "armband", label: "Armband" },
+      { key: "orhangen", label: "Örhängen" },
+      { key: "broscher-nalar", label: "Broscher & Nålar" },
+      { key: "smycken-sub", label: "Övriga smycken & set" },
       { key: "klockor", label: "Armbandsur & Klockor" },
       { key: "guld-silver", label: "Guld, Silver & Ädelstenar" },
     ],
@@ -91,9 +106,16 @@ export const TAXONOMY: MainCat[] = [
   {
     key: "mobler", label: "Möbler & Inredning", icon: "🛋️",
     subs: [
-      { key: "mobler-sub", label: "Möbler" },
+      { key: "soffor-fatoljer", label: "Soffor & Fåtöljer" },
+      { key: "bord", label: "Bord" },
+      { key: "stolar", label: "Stolar & Pallar" },
+      { key: "skap-byraer", label: "Skåp, Byråer & Hyllor" },
+      { key: "sangar", label: "Sängar & Sovrum" },
+      { key: "mobler-sub", label: "Övriga möbler" },
       { key: "belysning", label: "Belysning" },
-      { key: "porslin-glas", label: "Porslin, Glas & Keramik" },
+      { key: "porslin-glas", label: "Porslin & Keramik" },
+      { key: "glas-kristall", label: "Glas & Kristall" },
+      { key: "silver-tenn", label: "Silver, Tenn & Metall" },
       { key: "prydnad", label: "Prydnad & Inredning" },
     ],
   },

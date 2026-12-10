@@ -1708,7 +1708,7 @@ async function load(reset=true){
 }
 // Oändlig scroll: hämta nästa sida när man närmar sig botten.
 window.addEventListener("scroll",()=>{
-  if(hasMore && !loading && window.innerHeight+window.scrollY >= document.body.offsetHeight-800) load(false);
+  if(hasMore && !loading){const g=document.getElementById("grid");const gb=g?g.getBoundingClientRect().bottom:document.body.offsetHeight-window.scrollY;if(gb-window.innerHeight < Math.max(1600,window.innerHeight*2.5)) load(false);}
 },{passive:true});
 // Custom sorterings-dropdown (matchar designen; native <select> går ej att styla).
 const sortDD=document.getElementById("sortDD"),sortBtn=document.getElementById("sortBtn"),sortMenu=document.getElementById("sortMenu");
