@@ -110,15 +110,24 @@ export function normalizeToOrt(raw: string | null | undefined): string | null {
   const lower = s.toLowerCase();
   if (JUNK.has(lower)) return null;
 
-  // 4. Venue prefix: "Pantbanken <district>" → city.
-  for (const prefix of VENUE_PREFIXES) {
-    if (lower.startsWith(prefix)) {
-      const rest = s.slice(prefix.length).trim();
-      const restLower = rest.toLowerCase();
-      if (VENUE_CITY[restLower]) return VENUE_CITY[restLower];
-      // If the remainder is itself a known city, use it.
-      if (rest) return rest;
+  // 4. Venue prefix: "Pantbanken <district>" → city. Loop-strip repeated prefixes
+  // (e.g. "Pantbanken Pantbanken Online" → "Online").
+  let rest = s;
+  for (let i = 0; i < 3; i++) {
+    let stripped = false;
+    for (const prefix of VENUE_PREFIXES) {
+      if (rest.toLowerCase().startsWith(prefix)) {
+        rest = rest.slice(prefix.length).trim();
+        stripped = true;
+        break;
+      }
     }
+    if (!stripped) break;
+  }
+  if (rest !== s) {
+    const restLower = rest.toLowerCase();
+    if (VENUE_CITY[restLower]) return VENUE_CITY[restLower];
+    if (rest) return rest;
   }
 
   // 5. Street address: check STREET_CITY map.

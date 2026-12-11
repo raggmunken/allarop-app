@@ -820,9 +820,13 @@ export async function locationFacets(limit = 40): Promise<{ location: string; co
   );
   // Översätt + slå ihop dubbletter (Gothenburg + Göteborg → Göteborg), och reducera
   // till ort/län (Pantbanken Uppsala → Uppsala, Tallhammarsvägen 5 → Uppsala).
+  // normalizeToOrt körs på HELA råa location (SQL:ens `loc` är bara kommatecken-före,
+  // vilket bryter venue-prefix-parsning för t.ex. "Pantbanken Pantbanken Online").
+  const rawToOrt = new Map<string, string | null>();
+  for (const r of res.rows) rawToOrt.set(r.loc, normalizeToOrt(r.loc));
   const merged = new Map<string, number>();
   for (const r of res.rows) {
-    const ort = normalizeToOrt(r.loc) ?? svCity(r.loc);
+    const ort = rawToOrt.get(r.loc) ?? svCity(r.loc);
     if (!ort) continue;
     merged.set(ort, (merged.get(ort) ?? 0) + Number(r.n));
   }
