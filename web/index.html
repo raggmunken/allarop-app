@@ -1513,7 +1513,15 @@ const sekApprox = (n,c) => {
   return "≈ "+fmt(n*r)+" kr";
 };
 const HOUSE_LABELS = {tovek:"Tovek", auctionet:"Auctionet", riksauktioner:"Riksauktioner", fabeo:"Fabeo", bukowskis:"Bukowskis", bna:"BNA", kvd:"KVD", klaravik:"Klaravik", blinto:"Blinto", psauction:"PS Auction", retrade:"Retrade", netauktion:"Netauktion", kronofogden:"Kronofogden", junora:"Junora", sajab:"Sajab", effecta:"Auktionsbyrån Effecta", effectamaskin:"Effecta Maskin", haraldssons:"Haraldssons Auktioner", frivio:"Frivio", siko:"Sikö Auktioner", upplands:"Upplands Auktionsverk", gak:"Göteborgs Auktionskammare", auktionskammaren:"Auktionskammaren", metropol:"Metropol Auktioner", pantbanken:"Pantbanken Sverige", budi:"Budi Auktioner", vaxxa:"Vaxxa", auktiona:"Auktiona", tradera:"Tradera"};
-const houseName = h => HOUSE_LABELS[h] || (h ? h.charAt(0).toUpperCase()+h.slice(1) : h);
+// window.HOUSE_NAMES injiceras av servern (src/api/server.ts) ur det centrala husregistret
+// (src/houses/registry.ts) — innehåller NAMN FÖR ALLA hus, även de konfigurerade
+// (Auctionet/Barnebys/GAK/Bidflow/generic). HOUSE_LABELS är bara en fallback om injektionen
+// misslyckas (t.ex. statisk filserver utan API).
+// Prettify a slug as a last-resort fallback: "philea-ab" → "Philea Ab",
+// "kvd-kvarndammen-ab-bilauktioner" → "Kvd Kvarndammen Ab Bilauktioner".
+// Only used if the server's window.HOUSE_NAMES injection is absent.
+const prettifyKey = h => h ? h.split("-").map(w=>w.charAt(0).toUpperCase()+w.slice(1)).join(" ") : h;
+const houseName = h => (window.HOUSE_NAMES&&window.HOUSE_NAMES[h]) || HOUSE_LABELS[h] || prettifyKey(h);
 const PIN = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 21s-7-5.7-7-11a7 7 0 0 1 14 0c0 5.3-7 11-7 11Z"/><circle cx="12" cy="10" r="2.4"/></svg>`;
 const TAG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20.6 13.4 13 21a2 2 0 0 1-2.8 0l-7-7A2 2 0 0 1 3 12.6V4a1 1 0 0 1 1-1h8.6a2 2 0 0 1 1.4.6l6.6 6.6a2 2 0 0 1 0 2.6Z"/><circle cx="7.5" cy="7.5" r="1.3"/></svg>`;
 const esc = s => (s==null?"":String(s)).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1581,7 +1589,7 @@ function cardHTML(it, eager){
     </div>
     <div class="cbody">
       <h3 class="ctitle">${esc(it.title)||"Utan titel"}</h3>
-      <div class="cloc">${PIN}${esc(it.location)||"-"}${(()=>{const cp=catParts(it.category);
+      <div class="cloc">${PIN}${esc(it.ort||it.location)||"-"}${(()=>{const cp=catParts(it.category);
         return cp?`<span class="ccat" onclick="event.stopPropagation();pickCategory('${esc(it.category)}')">${esc(cp.subLabel||cp.mainLabel)}</span>`:"";})()}${
         it.cond==="ny"?`<span class="condchip cny" title="Säljaren beskriver objektet som nytt/oanvänt">Ny/oanvänd</span>`
         :it.cond==="otestad"?`<span class="condchip cot" title="Säljaren har inte testat objektet">Ej testad</span>`:""}${budChipHTML(it)}</div>
@@ -1934,7 +1942,7 @@ async function openDetail(house,id){
       <div class="vinfo">
         <div class="vhouse">${dotHTML(it.last_seen)}${houseName(house)}${it.seller&&it.seller!==houseName(house)?` · ${esc(it.seller)}`:""} · ${txt}</div>
         <h2 class="dtitle">${it.title||"Utan titel"}</h2>
-        <div class="dmeta"><span>${it.location||"-"}</span><span>Slutar ${(it.ends_at||"").replace("T"," ").slice(0,16)||"-"}</span><span>${it.bid_count||0} bud</span></div>
+        <div class="dmeta"><span>${it.ort||it.location||"-"}</span><span>Slutar ${(it.ends_at||"").replace("T"," ").slice(0,16)||"-"}</span><span>${it.bid_count||0} bud</span></div>
         ${(()=>{const cp=catParts(it.category);if(!cp)return "";
           const safeTitle=esc(it.title||"").replace(/'/g,"\\'");
           return `<div class="dcats">
@@ -2260,7 +2268,7 @@ function renderCmp(){
         <td>${houseName(it.house)}</td>
         <td class="num">${money(it.current_bid??it.min_bid,it.currency)}</td>
         <td class="num">${it.total_price?money(it.total_price,it.currency):"-"}</td>
-        <td>${esc(it.location||"-")}</td>
+        <td>${esc(it.ort||it.location||"-")}</td>
         <td>${ended?'<span class="cendlbl">Avslutad</span>':txt}</td>
         <td class="num">${it.bid_count||0}</td>
         <td><button class="cmprm" title="Ta bort bevakning" onclick="toggleWatch('${it.house}','${e}')">×</button></td>

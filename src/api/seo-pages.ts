@@ -21,28 +21,21 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { marked } from "marked";
 import { pool } from "../db/pool.ts";
-import { getHiddenHouses, listActive, type ListOpts, type SearchRow } from "../db/repo.ts";
+import { getHiddenHouses, listActive, listHouses, type ListOpts, type SearchRow } from "../db/repo.ts";
 import { TAXONOMY } from "../categories/taxonomy.ts";
 import { renderChartsInHtml } from "../lib/charts.ts";
 import { FEE_MODELS, feeModelForItem } from "../fees/rules.ts";
 import { computeTotal, type FeeModel } from "../fees/engine.ts";
+import { HOUSE_NAMES, houseName } from "../houses/registry.ts";
 
 const SITE = "https://allarop.se";
 
-/** Hus-nyckel → visningsnamn (spegel av frontendens HOUSE_LABELS). */
-const HOUSE_LABELS: Record<string, string> = {
-  tovek: "Tovek", auctionet: "Auctionet", riksauktioner: "Riksauktioner", fabeo: "Fabeo",
-  bukowskis: "Bukowskis", bna: "BNA", kvd: "KVD", klaravik: "Klaravik", blinto: "Blinto",
-  psauction: "PS Auction", retrade: "Retrade", netauktion: "Netauktion",
-  kronofogden: "Kronofogden", junora: "Junora", sajab: "Sajab", effecta: "Auktionsbyrån Effecta",
-  effectamaskin: "Effecta Maskin", haraldssons: "Haraldssons Auktioner", frivio: "Frivio",
-  siko: "Sikö Auktioner", upplands: "Upplands Auktionsverk", gak: "Göteborgs Auktionskammare",
-  auktionskammaren: "Auktionskammaren", metropol: "Metropol Auktioner", pantbanken: "Pantbanken Sverige",
-  budi: "Budi Auktioner", vaxxa: "Vaxxa", auktiona: "Auktiona", tradera: "Tradera",
-};
-const HOUSE_KEYS = Object.keys(HOUSE_LABELS);
-const houseName = (h: string): string =>
-  HOUSE_LABELS[h] ?? (h ? h.charAt(0).toUpperCase() + h.slice(1) : h);
+// Husnamn kommer ur det centrala registret (src/houses/registry.ts) — samma källa
+// som SPA:n och admin-API:t. houseName() är importerad därifrån.
+//
+// FEE_HOUSES: hus med en registrerad avgiftsmodell — de enda som får en rad i
+// avgiftstabellen (/fee-examples.json). Övriga hus anger avgiften per objekt.
+const FEE_HOUSES = Object.keys(FEE_MODELS);
 
 /** Topp-orter för /plats-sidor (statisk vitlista → stabila URL:er, undviker tunna sidor). */
 const CITIES = [
@@ -411,7 +404,7 @@ function itemListSchema(id: string, name: string, rows: SearchRow[]): object {
 function relatedChips(current: string): string {
   const cats = TAXONOMY.map((m) =>
     `<a class="chip" href="/kategori/${m.key}">${m.icon} ${esc(m.label)}</a>`).join("");
-  const houses = HOUSE_KEYS.slice(0, 12).map((h) =>
+  const houses = Object.keys(HOUSE_NAMES).slice(0, 12).map((h) =>
     `<a class="chip" href="/auktioner/${h}">${esc(houseName(h))}</a>`).join("");
   // Utan denna rad var alla 20 /plats/<stad>-sidor helt orphanade (inget länkade till dem
   // någonstans på sajten) - bekräftat av en seo-mcp-crawl. Chips-raden renderas på alla
@@ -1102,7 +1095,7 @@ function itemRelatedChips(currentCat: string | null): string {
   const currentMain = mainKey ? TAXONOMY.find((m) => m.key === mainKey) : undefined;
   const cats = TAXONOMY.map((m) =>
     `<a class="chip" href="/kategori/${m.key}">${m.icon} ${esc(m.label)}</a>`).join("");
-  const houses = HOUSE_KEYS.slice(0, 5).map((h) =>
+  const houses = Object.keys(HOUSE_NAMES).slice(0, 5).map((h) =>
     `<a class="chip" href="/auktioner/${h}">${esc(houseName(h))}</a>`).join("");
   const currentSubChips = currentMain
     ? `<div class="chips" style="margin-bottom:10px">${currentMain.subs.slice(0, 4).map((s) =>
@@ -1358,7 +1351,7 @@ async function renderFeeExamples(): Promise<string> {
   const BID = 10000;
   const pct = (r: number) => `${String(Math.round(r * 1000) / 10).replace(".", ",")} %`;
   const kr = (n: number) => `${new Intl.NumberFormat("sv-SE").format(n)} kr`;
-  const rows = HOUSE_KEYS.filter((h) => !hidden.has(h) && h !== "kvd").map((h) => {
+  const rows = FEE_HOUSES.filter((h) => !hidden.has(h)).map((h) => {
     const m = (FEE_MODELS[h] ?? feeModelForItem(h, "SEK")) as FeeModel;
     if (m.kind === "percentage") {
       const parts = [pct(m.premiumRate)];
@@ -1406,7 +1399,9 @@ async function cachedRender(key: string, ttlMs: number, render: () => Promise<st
 }
 
 let HIDDEN_HOUSES = new Set<string>(["tradera", "auctionet", "bukowskis"]);
-const NOT_CONNECTED = new Set<string>(["kvd"]);
+// Hus utan dedikerad connector som ännu inte har listings (noindex + uteslut ur sitemap).
+// KVD är nu kopplat (dedikerat API) → inte längre här.
+const NOT_CONNECTED = new Set<string>();
 const ROBOTS_INDEX = '<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />';
 const ROBOTS_NOINDEX = '<meta name="robots" content="noindex, follow" />';
 const noindexHtml = (h: string) => h.replace(ROBOTS_INDEX, ROBOTS_NOINDEX);
@@ -1419,7 +1414,7 @@ function startSsrWarmer(): void {
   const base = `http://127.0.0.1:${process.env.PORT ?? 3000}`;
   const run = async () => {
     try { HIDDEN_HOUSES = new Set(await getHiddenHouses()); } catch { /* behåll senaste */ }
-    for (const u of seoSitemapUrls()) {
+    for (const u of await seoSitemapUrls()) {
       try { const r = await fetch(base + u.replace(SITE, ""), { signal: AbortSignal.timeout(60_000) }); await r.arrayBuffer(); } catch { /* nästa */ }
       await new Promise((r) => setTimeout(r, 300));
     }
@@ -1630,8 +1625,8 @@ function urlEntry(loc: string, lastmod: string, changefreq: string, priority: st
  * crawlers ignorerar processing-instruktionen och läser XML:en som vanligt. Utan denna
  * visar webbläsaren rå-XML med "no style information"-varning, vilket ser trasigt ut. */
 const XSL_PI = `<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>\n`;
-function renderPagesSitemap(): string {
-  const all = [...APP_PAGES.map((u) => SITE + u), ...seoSitemapUrls()];
+async function renderPagesSitemap(): Promise<string> {
+  const all = [...APP_PAGES.map((u) => SITE + u), ...(await seoSitemapUrls())];
   const seen = new Set<string>();
   const now = new Date().toISOString();
   const body = all
@@ -1756,7 +1751,7 @@ export async function handleSeoPage(pathname: string, res: ServerResponse): Prom
     sendText(res, "application/xml; charset=utf-8", await renderSitemapIndex(), 3600); return true;
   }
   if (pathname === "/sitemap-pages.xml") {
-    sendText(res, "application/xml; charset=utf-8", renderPagesSitemap(), 3600); return true;
+    sendText(res, "application/xml; charset=utf-8", await renderPagesSitemap(), 3600); return true;
   }
   const itemsSitemapMatch = pathname.match(/^\/sitemap-items-(\d+)\.xml$/);
   if (itemsSitemapMatch && itemsSitemapMatch[1]) {
@@ -1787,9 +1782,12 @@ export async function handleSeoPage(pathname: string, res: ServerResponse): Prom
   }
   if (parts[0] === "auktioner" && parts.length === 2) {
     const house = (parts[1] ?? "").toLowerCase();
-    if (!HOUSE_LABELS[house]) return false;
+    if (!HOUSE_NAMES[house]) return false;
+    // Bara hus med aktiva objekt får en indexerbar sida — hus utan listingar visas
+    // inte (noindex) så sökmotorer inte indexerar tomma landningssidor.
+    const hasItems = (await listActive({ house, limit: 1 })).length > 0;
     const html = (await cachedRender(pathname, 600_000, () => renderHouse(house)))!;
-    sendHtml(res, 200, HIDDEN_HOUSES.has(house) || NOT_CONNECTED.has(house) ? noindexHtml(html) : html, 900); return true;
+    sendHtml(res, 200, !hasItems || HIDDEN_HOUSES.has(house) || NOT_CONNECTED.has(house) ? noindexHtml(html) : html, 900); return true;
   }
   if (parts[0] === "plats" && parts.length === 2) {
     const city = CITY_BY_SLUG.get((parts[1] ?? "").toLowerCase());
@@ -1807,15 +1805,18 @@ export async function handleSeoPage(pathname: string, res: ServerResponse): Prom
   return false;
 }
 
-/** Alla stabila landnings-URL:er för sitemap.xml (objektsidor upptäcks via interna länkar). */
-export function seoSitemapUrls(): string[] {
+/** Alla stabila landnings-URL:er för sitemap.xml (objektsidor upptäcks via interna länkar).
+ * Bara hus med minst ett aktivt objekt får en /auktioner-URL — hus utan listingar
+ * ska inte indexeras. */
+export async function seoSitemapUrls(): Promise<string[]> {
   const urls: string[] = [`${SITE}/guide`, `${SITE}/guide/vad-ar-natauktioner`];
   for (const slug of loadGuides().keys()) urls.push(`${SITE}/guide/${slug}`);
   for (const m of TAXONOMY) {
     urls.push(`${SITE}/kategori/${m.key}`);
     for (const s of m.subs) urls.push(`${SITE}/kategori/${m.key}/${s.key}`);
   }
-  for (const h of HOUSE_KEYS) if (!HIDDEN_HOUSES.has(h) && !NOT_CONNECTED.has(h)) urls.push(`${SITE}/auktioner/${h}`);
+  const withItems = new Set((await listHouses()).map((h) => h.house));
+  for (const h of Object.keys(HOUSE_NAMES)) if (withItems.has(h) && !HIDDEN_HOUSES.has(h) && !NOT_CONNECTED.has(h)) urls.push(`${SITE}/auktioner/${h}`);
   for (const c of CITIES) urls.push(`${SITE}/plats/${slugify(c)}`);
   return urls;
 }

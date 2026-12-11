@@ -24,6 +24,8 @@ try {
 
 import { TovekConnector, HOUSE } from "./connectors/tovek/index.ts";
 import { AuctionetConnector, HOUSE as HOUSE_AUCTIONET } from "./connectors/auctionet/index.ts";
+import { AuctionetHouseConnector } from "./connectors/auctionet/house-connector.ts";
+import { AUCTIONET_HOUSES } from "./connectors/auctionet/houses.ts";
 import { RiksauktionerConnector, HOUSE as HOUSE_RIKS } from "./connectors/riksauktioner/index.ts";
 import { FabeoConnector, HOUSE as HOUSE_FABEO } from "./connectors/fabeo/index.ts";
 import { FabeoSupabaseConnector } from "./connectors/fabeo/supabase.ts";
@@ -39,6 +41,7 @@ import { JunoraConnector, HOUSE as HOUSE_JUNORA } from "./connectors/junora/inde
 import { BidflowConnector } from "./connectors/bidflow/index.ts";
 import { BIDFLOW_HOUSES } from "./connectors/bidflow/houses.ts";
 import { FrivioConnector, HOUSE as HOUSE_FRIVIO } from "./connectors/frivio/index.ts";
+import { KvdConnector, HOUSE as HOUSE_KVD } from "./connectors/kvd/index.ts";
 import { SikoConnector, HOUSE as HOUSE_SIKO } from "./connectors/siko/index.ts";
 import { UpplandsConnector, HOUSE as HOUSE_UPPLANDS } from "./connectors/upplands/index.ts";
 import { GakConnector } from "./connectors/gak/index.ts";
@@ -56,7 +59,7 @@ import { GenericConnector } from "./connectors/generic/index.ts";
 import { GENERIC_HOUSES } from "./connectors/generic/houses.ts";
 import { feeModelFor } from "./fees/rules.ts";
 import { closePool, initSchema } from "./db/pool.ts";
-import { enrichedItemIds, galleryEnrichedItemIds, loadRawItems, priceHistory, rawFieldSeed, searchItems, upsertHouse } from "./db/repo.ts";
+import { enrichedItemIds, galleryEnrichedItemIds, loadRawItems, normalizeHouseNames, priceHistory, rawFieldSeed, searchItems, upsertHouse } from "./db/repo.ts";
 
 /**
  * "Helt berikad" = beskrivning OCH galleri (>1 bild) finns i DB. Används som
@@ -250,6 +253,7 @@ async function main(): Promise<void> {
       await ensureVaxxaHouse();
       await ensureAuktionaHouse();
       await ensureCatalogHouses();
+      await normalizeHouseNames(); // engångsrening: rena befintliga husnamn (juridiska suffix, HTML-entiteter)
       console.log(
         "Schema initierat och hus registrerade (Tovek, Auctionet, Riksauktioner, Fabeo, Bukowskis, BNA, Klaravik, Blinto, PS Auction, Retrade, Netauktion, Kronofogden, Junora, Frivio, Sikö, Upplands, GAK, Auktionskammaren, Metropol, Pantbanken, Budi, Vaxxa, Auktiona + Bidflow: Sajab, Effecta, Effecta Maskin, Haraldssons).",
       );
@@ -331,6 +335,9 @@ async function main(): Promise<void> {
         })),
         // Frivio: fritidsfordon, öppet REST-API. ~36 aktiva + ~500 avslutade (backfill).
         new FrivioConnector(),
+        // KVD (Kvarndammen AB, bilauktioner): publikt JSON-API (api.kvd.se/v1/auction/search)
+        // returnerar ALLT aktivt (~1 000 fordon) med full detalj — ersätter generic-HTML.
+        new KvdConnector(),
         // Sikö: timad konstauktion, id-enumerering. Seed:a detaljcachen ur DB efter omstart.
         new SikoConnector({ loadCache: () => loadRawItems(HOUSE_SIKO) }),
         // Upplands Auktionsverk: event-hus (bbys/Next.js). Aktiva/kommande + historik-backfill.
@@ -369,9 +376,15 @@ async function main(): Promise<void> {
         // Barnebys/Skeleton-plattformen (27 hus): SSR-Next.js, config-driven.
         // Hemsidan länkar alla /{locale}/inventories/{slug}_{id}; JSON-LD bär pris+sluttid.
         ...BARNEBYS_HOUSES.map((h) => new BarnebysConnector(h)),
+        // Auctionet-medlemshus (21): budgivningen ligger på Auctionets plattform →
+        // hämtas via Auctionets items-API (company_id-filtrerat), lagras som egna hus.
+        ...AUCTIONET_HOUSES.map((h) => new AuctionetHouseConnector(h)),
         // Generic/long-tail (122 hus): WordPress + småsajter + nextjs-utan-connector.
         // Upptäcka objektlänkar ur hemsidan, läs JSON-LD/HTML. useBrowser → CloakBrowser.
-        ...GENERIC_HOUSES.map((h) => new GenericConnector(h)),
+        // KVD (dedikerad API-connector) + Auctionet-medlemshus (API-connector) → utesluts.
+        ...GENERIC_HOUSES.filter(
+          (h) => h.key !== HOUSE_KVD && h.key !== "kvd-kvarndammen-ab-bilauktioner" && !AUCTIONET_HOUSES.some((a) => a.key === h.key),
+        ).map((h) => new GenericConnector(h)),
       ];
       const controller = new AbortController();
       process.on("SIGINT", () => {

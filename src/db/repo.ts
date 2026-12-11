@@ -21,6 +21,8 @@ import type { QueryExpansion } from "../ai/search-expand.ts";
 import { pool } from "./pool.ts";
 import { addEnded, addInserted } from "../scheduler/indexnow.ts";
 import { llmConfigured } from "../ai/llm-local.ts";
+import { cleanHouseName } from "../houses/registry.ts";
+import { normalizeToOrt } from "../geo/normalize-location.ts";
 
 export async function upsertHouse(
   key: string,
@@ -28,12 +30,27 @@ export async function upsertHouse(
   domain: string,
   feeModel: FeeModel,
 ): Promise<void> {
+  // Namnet rensas vid skrivräset så DB:n aldrig bär juridiska suffix ("… AB", "&amp;")
+  // — samma regler som display (src/houses/registry.ts).
   await pool.query(
     `INSERT INTO auction_houses (key, name, domain, fee_model)
      VALUES ($1,$2,$3,$4)
      ON CONFLICT (key) DO UPDATE SET name=$2, domain=$3, fee_model=$4`,
-    [key, name, domain, JSON.stringify(feeModel)],
+    [key, cleanHouseName(name), domain, JSON.stringify(feeModel)],
   );
+}
+
+/**
+ * Engångsrening: normalisera NAMNEN på alla redan registrerade hus (strumpa juridiska
+ * suffix + rensa HTML-entiteter) så även rader som skrevs före upsertHouse börde rensa
+ * blir korrekta. Idempotent — uppdaterar bara rader som faktiskt ändras.
+ */
+export async function normalizeHouseNames(): Promise<void> {
+  const { rows } = await pool.query<{ key: string; name: string }>(`SELECT key, name FROM auction_houses`);
+  for (const r of rows) {
+    const clean = cleanHouseName(r.name);
+    if (clean !== r.name) await pool.query(`UPDATE auction_houses SET name=$1 WHERE key=$2`, [clean, r.key]);
+  }
 }
 
 export async function upsertAuction(a: NormalizedAuction): Promise<void> {
@@ -801,11 +818,13 @@ export async function locationFacets(limit = 40): Promise<{ location: string; co
      GROUP BY loc HAVING trim(split_part(regexp_replace(location, '^[0-9 ]+', ''), ',', 1)) <> ''
      ORDER BY n DESC LIMIT 150`,
   );
-  // Översätt + slå ihop dubbletter (Gothenburg + Göteborg → Göteborg).
+  // Översätt + slå ihop dubbletter (Gothenburg + Göteborg → Göteborg), och reducera
+  // till ort/län (Pantbanken Uppsala → Uppsala, Tallhammarsvägen 5 → Uppsala).
   const merged = new Map<string, number>();
   for (const r of res.rows) {
-    const sv = svCity(r.loc);
-    merged.set(sv, (merged.get(sv) ?? 0) + Number(r.n));
+    const ort = normalizeToOrt(r.loc) ?? svCity(r.loc);
+    if (!ort) continue;
+    merged.set(ort, (merged.get(ort) ?? 0) + Number(r.n));
   }
   return [...merged.entries()]
     .map(([location, count]) => ({ location, count }))

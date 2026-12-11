@@ -39,6 +39,8 @@ import { TAXONOMY } from "../categories/taxonomy.ts";
 import { optimizeRoute, RouteReqIn } from "../route/optimize.ts";
 import { getMaxSpeed, setSetting } from "../db/settings.ts";
 import { geocodeSuggest } from "../geo/geocode.ts";
+import { normalizeToOrt } from "../geo/normalize-location.ts";
+import { HOUSE_NAMES, houseName } from "../houses/registry.ts";
 import {
   decideCategorization, decideComparison, nextCategorizationCard, nextComparisonCard, priceLookup,
 } from "../db/repo.ts";
@@ -79,7 +81,13 @@ const SECURITY_HEADERS: Record<string, string> = {
 
 async function serveHtmlFile(res: ServerResponse, file: string, extraHeaders?: Record<string, string>): Promise<void> {
   try {
-    const html = await readFile(join(WEB_DIR, file));
+    let html = (await readFile(join(WEB_DIR, file))).toString("utf-8");
+    // SPA:n får det centrala husregistret (key → visningsnamn) injicerat direkt i
+    // <body> så ALLA hus — även konfigurerade (Auctionet/Barnebys/GAK/Bidflow/generic) —
+    // får korrekta namn på första målningssteget utan ett extra fetch.
+    if (file === "index.html") {
+      html = html.replace("<body>", `<body><script>window.HOUSE_NAMES=${JSON.stringify(HOUSE_NAMES)}</script>`);
+    }
     // no-store: HTML:en bär all inline-JS/CSS och byts vid varje ombygge → aldrig cacha,
     // annars ser man en gammal version tills man hård-laddar (Ctrl+Shift+R).
     res.writeHead(200, {
@@ -694,7 +702,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (url.pathname === "/houses") {
     const house = url.searchParams.get("house") || undefined;
     const [houses, sellers] = await Promise.all([listHouses(), listSellers(house)]);
-    return send(res, 200, { houses, sellers });
+    return send(res, 200, { houses: houses.map((h) => ({ ...h, name: houseName(h.house) })), sellers });
   }
 
   // Admin: hus-synlighet (vilka hus som syns i UI:t). GET listar alla registrerade hus
@@ -710,7 +718,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     );
     return send(res, 200, {
       houses: rows.map((r) => ({
-        house: r.key, name: r.name, activeCount: Number(r.active_count),
+        house: r.key, name: houseName(r.key), activeCount: Number(r.active_count),
         hidden: hidden.includes(r.key),
       })),
     });
@@ -805,6 +813,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const rows = q
       ? await hybridSearch(q, { ...opts, expansion, semantic })
       : await listActive(opts);
+    // `ort` = location normalized to city/county (for display + filtering). The raw
+    // `location` stays intact — the route planner geocodes it for street precision.
+    const items = rows.map((r) => ({ ...r, ort: normalizeToOrt((r as { location?: string }).location) ?? "" }));
     return send(res, 200, {
       query: q,
       house: house ?? null,
@@ -815,7 +826,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       limit,
       count: rows.length,
       expansion,
-      items: rows,
+      items,
     });
   }
 
