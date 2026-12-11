@@ -37,6 +37,50 @@ export interface BrowserFetchOptions {
   dwellMs?: number;
   /** Timeout per navigering (ms). */
   timeoutMs?: number;
+  /** Hur länge (ms) att vänta ut en bot-utmaning som auto-reloadar sidan. */
+  settleMs?: number;
+}
+
+/**
+ * Markörer för en bot-utmaning (AWS WAF / Cloudflare) i stället för den riktiga
+ * sidan. Utmaningsskalet är litet och bär en av dessa; den riktiga sidan är stor
+ * och saknar dem.
+ */
+const CHALLENGE_MARKERS =
+  /challenge-container|gokuProps|token\.awswaf\.com|AwsWafIntegration|cf-challenge|challenge-platform|Just a moment|Checking your browser/i;
+
+function sleep(page: any, ms: number): Promise<void> {
+  return page.waitForTimeout?.(ms) ?? new Promise((r) => setTimeout(r, ms));
+}
+
+/**
+ * Läs sidans FÄRDIGRENDERADE HTML och vänta ut eventuel bot-utmaning (AWS WAF /
+ * Cloudflare) som auto-reloadar sidan (`window.location.reload`). Pollar över
+ * reloaden — vilket även undviker Playwrights "page is navigating" race på
+ * `page.content()` — och returnerar så fort RIKTIG (icke-utmaning) content
+ * dyker upp, annars det sista sågna html vid deadline. För en vanlig (ej
+ * utmanad) sida returnerar första varvet direkt → ingen extra latency.
+ */
+async function settleContent(page: any, windowMs: number): Promise<string> {
+  const deadline = Date.now() + windowMs;
+  let last = "";
+  for (;;) {
+    try {
+      await page.waitForLoadState("domcontentloaded", { timeout: 2500 });
+    } catch {
+      /* fortfarande i navigering — loopa */
+    }
+    let html = "";
+    try {
+      html = await page.content();
+    } catch {
+      html = ""; // mitt i navigering — behåll föregående
+    }
+    if (html && !CHALLENGE_MARKERS.test(html.slice(0, 4000))) return html;
+    if (html) last = html;
+    if (Date.now() > deadline) return last;
+    await sleep(page, 1000);
+  }
 }
 
 /** Hämta en sidas FÄRDIGRENDERADE HTML via stealth-browsern. */
@@ -51,8 +95,14 @@ export async function browserFetch(
       waitUntil: opts.waitUntil ?? "domcontentloaded",
       timeout: opts.timeoutMs ?? 45_000,
     });
-    if (opts.dwellMs) await page.waitForTimeout?.(opts.dwellMs);
-    return await page.content();
+    const html = await settleContent(page, opts.settleMs ?? 20_000);
+    if (opts.dwellMs) {
+      await sleep(page, opts.dwellMs);
+      // Dwell kan låta sen JS hydratera sidan; reread (bara om det blev mer).
+      const reread = await page.content().catch(() => null);
+      if (reread && reread.length > html.length) return reread;
+    }
+    return html;
   } finally {
     await page.close?.().catch(() => {});
   }
@@ -63,6 +113,15 @@ export interface BrowserApiRequest {
   method?: string;
   body?: string;
   headers?: Record<string, string>;
+}
+
+export interface BrowserApiOptions {
+  concurrency?: number;
+  chunk?: number;
+  /** Sida att köra XHR:na ifrån (bär cf-/waf-cookien). */
+  sessionPath?: string;
+  /** Vänta ut bot-utmaning som auto-reloadar session-sidan (ms). */
+  settleMs?: number;
 }
 
 /**
@@ -78,7 +137,7 @@ export interface BrowserApiRequest {
 export async function browserApi(
   origin: string,
   requests: BrowserApiRequest[],
-  opts: { concurrency?: number; sessionPath?: string; chunk?: number } = {},
+  opts: BrowserApiOptions = {},
 ): Promise<(string | null)[]> {
   if (requests.length === 0) return [];
   const browser = await getBrowser();
@@ -88,7 +147,9 @@ export async function browserApi(
       waitUntil: "domcontentloaded",
       timeout: 60_000,
     });
-    await page.waitForTimeout?.(800);
+    // Vänta ut bot-utmaning (auto-reload) så XHR:na körs i den godkända sessionen.
+    await settleContent(page, opts.settleMs ?? 20_000);
+    await sleep(page, 800);
     const concurrency = opts.concurrency ?? 6;
     const chunk = opts.chunk ?? 200;
     const out: (string | null)[] = [];
