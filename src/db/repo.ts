@@ -1507,7 +1507,9 @@ export async function priceLookup(
   if (house) { extra += ` AND ph.house = $${++p}`; params.push(house); }
   // Skydda premium-datat: ett SÅLT objekt kan aldrig ha sluttid i framtiden. Filtrera bort
   // ev. för tidigt finaliserade rader (behåll NULL = arkiv-backfill utan sluttid).
-  const partsGate = includeParts ? "" : " AND (ph.category IS NULL OR ph.category NOT LIKE 'fordon/bildelar%')";
+  // Källans kategorinamn räcker inte ("Fordonsdelar & tillbehör"), så vi använder taxonomin från
+  // items där raden finns (kopplingen täcker ~17 % av sålda rader; övriga behålls).
+  const partsGate = includeParts ? "" : " AND NOT EXISTS (SELECT 1 FROM items pi WHERE pi.house = ph.house AND pi.external_id = ph.item_external_id AND pi.category LIKE 'fordon/bildelar%')";
   const base = `FROM price_history ph WHERE ph.sold AND ph.final_bid > 0
     AND (ph.ended_at IS NULL OR ph.ended_at <= now()) AND ${conds}${extra}${partsGate}`;
   const PRICE = `COALESCE(ph.final_total, ph.final_bid)`; // total inkl. avgifter+moms
