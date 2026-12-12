@@ -23,6 +23,7 @@ import {
   type ListOpts,
   type SortKey,
 } from "../db/repo.ts";
+import { sekRates } from "../fx/rates.ts";
 import { TAXONOMY } from "../categories/taxonomy.ts";
 
 const PROTOCOL_VERSION = "2025-03-26";
@@ -115,6 +116,22 @@ const bool = (a: McpArgs, k: string): boolean | undefined =>
   typeof a[k] === "boolean" ? (a[k] as boolean) : undefined;
 const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
 
+
+/** Svarsstorlek + enhetliga ids: inga interna fält (embedding/raw/ocr), beskrivning kort,
+ * alltid `id` (= external_id) och `house`. */
+const DROP_KEYS = new Set(["text_embedding", "raw", "ocr_text", "embedding", "item_external_id", "part_external_id", "auction_external_id", "external_id_sold"]);
+export function slimItem(row: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(row)) {
+    if (DROP_KEYS.has(k) || v === null || v === undefined) continue;
+    out[k] = v;
+  }
+  const ext = (row.external_id ?? row.item_external_id ?? row.id) as string | undefined;
+  if (ext !== undefined) out.id = String(ext);
+  if (typeof out.description === "string" && out.description.length > 400) out.description = out.description.slice(0, 400) + "…";
+  return out;
+}
+
 async function callTool(name: string, args: McpArgs): Promise<unknown> {
   switch (name) {
     case "find_items": {
@@ -133,8 +150,25 @@ async function callTool(name: string, args: McpArgs): Promise<unknown> {
       };
       // Free-text search uses the same hybrid (lexikal + semantisk) path the site uses;
       // a pure browse (no q) uses the plain lister.
-      const rows = q ? await hybridSearch(q, opts) : await listActive(opts);
-      return { count: rows.length, items: rows };
+      let rows = q ? await hybridSearch(q, opts) : await listActive(opts);
+      // sort=fynd: bara objekt som faktiskt HAR en fynd-uppskattning (annars tomt "sortering").
+      if (opts.sort === "fynd") rows = rows.filter((r) => (r as { fynd_pct?: unknown }).fynd_pct != null);
+      // Pris i SEK: priserna lagras i objektets valuta, så filtret görs efter omräkning.
+      if (opts.priceMin != null || opts.priceMax != null) {
+        const rates = await sekRates();
+        rows = rows.filter((r) => {
+          const x = r as { total_price?: unknown; currency?: string | null };
+          const tp = x.total_price == null ? null : Number(x.total_price);
+          if (tp == null) return false;
+          const cur = (x.currency ?? "SEK").toUpperCase();
+          const sek = cur === "SEK" ? tp : tp * (rates[cur] ?? NaN);
+          if (!Number.isFinite(sek)) return false;
+          if (opts.priceMin != null && sek < opts.priceMin) return false;
+          if (opts.priceMax != null && sek > opts.priceMax) return false;
+          return true;
+        });
+      }
+      return { count: rows.length, items: rows.map((r) => slimItem(r as unknown as Record<string, unknown>)) };
     }
     case "get_item": {
       const house = str(args, "house");
@@ -142,7 +176,7 @@ async function callTool(name: string, args: McpArgs): Promise<unknown> {
       if (!house || !id) throw new Error("house and id are required");
       const d = await getItemDetail(house, id);
       if (!d) throw new Error(`no item ${house}/${id}`);
-      return d;
+      return slimItem(d as unknown as Record<string, unknown>);
     }
     case "sold_items": {
       const r = await listSold({
@@ -155,7 +189,7 @@ async function callTool(name: string, args: McpArgs): Promise<unknown> {
         priceMax: num(args, "priceMax"),
         months: num(args, "months") ?? 0,
       });
-      return { total: r.total, count: r.rows.length, items: r.rows };
+      return { total: r.total, count: r.rows.length, items: r.rows.map((x) => slimItem(x as unknown as Record<string, unknown>)) };
     }
     case "price_lookup": {
       const q = str(args, "q");
@@ -163,6 +197,7 @@ async function callTool(name: string, args: McpArgs): Promise<unknown> {
       const r = await priceLookup(q, {
         house: str(args, "house"),
         months: num(args, "months") ?? 0,
+        includeParts: bool(args, "includeParts") ?? false,
       });
       return r;
     }

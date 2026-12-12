@@ -43,10 +43,10 @@ claude mcp add allarop --transport http https://allarop.se/mcp \
 
 | Tool | What it does | Key params |
 |------|--------------|------------|
-| `find_items` | Search the live catalogue (hybrid lexical+semantic). Browse with no `q`. | `q`, `house`, `category`, `location`, `priceMin`, `priceMax`, `endsBefore`, `includeEnded`, `sort`, `limit`, `offset` |
+| `find_items` | Search the live catalogue (hybrid lexical+semantic). Browse with no `q`. `priceMin`/`priceMax` är i SEK (total inkl. avgifter och moms). `sort: fynd` returnerar bara objekt som har en fynd-uppskattning. | `q`, `house`, `category`, `location`, `priceMin`, `priceMax`, `endsBefore`, `includeEnded`, `sort`, `limit`, `offset` |
 | `get_item` | Full detail for one item: attributes, images, bid history, leader, total price, source URL. | `house`, `id` (required) |
 | `sold_items` | Sold listings with final prices (hammer + total incl. fees+VAT). | `q`, `house`, `category`, `priceMin`, `priceMax`, `months`, `limit`, `offset` |
-| `price_lookup` | Price statistics for a query: min/median/avg/max + time series. | `q` (required), `house`, `months` |
+| `price_lookup` | Price statistics for a query: min/median/avg/max + time series. Bildelar/tillbehör utesluts som standard. | `q` (required), `house`, `months`, `includeParts` (default `false`) |
 | `houses` | All connected auction houses with active counts. | — |
 | `categories` | Category tree (main + subcategories) with counts. | — |
 
@@ -60,8 +60,9 @@ price_lookup{ q: "vintage harley davidson" }
 ```
 
 `find_items` returns `{ count, items: [ … ] }` where each item carries
-`current_bid`, `total_price` (SEK, incl. fees+VAT), `ends_at`, `location`,
-`category`, `image`, `source_url`. `sold_items` returns
+`id` (alltid samma id som `external_id`), `house`, `current_bid`, `total_price`
+(SEK, incl. fees+VAT), `ends_at`, `location`, `category`, `image`, `source_url`.
+Interna fält (embedding, rådata, OCR-text) ingår inte. Långa beskrivningar kortas till 400 tecken. `sold_items` returns
 `{ total, count, items: [ … ] }` with `final_bid` and `final_total`.
 
 ## API keys & subscription
@@ -74,6 +75,17 @@ price_lookup{ q: "vintage harley davidson" }
 - **Pricing (coming later):** when paid tiers are introduced, subscription plans
   will be published on <https://allarop.se/mcp#prenumeration>. Existing free keys
   stay valid.
+
+## Kända begränsningar
+
+- **Värdering av bilar** (`est_value_sek`, `fynd_pct`) jämför med sålda objekt med
+  samma ordstam i titeln. Bildelar och tillbehör kan därför ge för lågt uppskattat
+  värde (t.ex. Audi A6 2016 med värde 150 kr). Ska tas bort ur `fynd`-underlaget innan
+  fynd-flaggan kan litas på för bilar.
+- **Platser**: geokodningen är begränsad till Sverige (`countrycodes=se`). Befintliga
+  felaktiga koordinater i cachen rensas inte automatiskt.
+- `sold_items` och `get_item` returnerar fortfarande `external_id` i de råa fält som
+  finns kvar; använd `id` som primärnyckel.
 
 ## Protocol notes
 

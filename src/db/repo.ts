@@ -1474,6 +1474,8 @@ export interface PriceLookupRow {
 
 export interface PriceLookupOpts {
   limit?: number;
+  /** true = även bildelar/tillbehör (default: nej - annars blandas "audi a4" med fälgar). */
+  includeParts?: boolean;
   months?: number; // bara sålt de senaste N månaderna (0/undefined = all tid)
   house?: string;
 }
@@ -1491,7 +1493,7 @@ export async function priceLookup(
   q: string,
   opts: PriceLookupOpts = {},
 ): Promise<{ stats: PriceLookupStats | null; rows: PriceLookupRow[]; series: { t: string; v: number }[] }> {
-  const { limit = 40, months = 0, house } = opts;
+  const { limit = 40, months = 0, house, includeParts = false } = opts;
   const words = q.toLowerCase().split(/\s+/).filter((w) => w.length >= 2)
     .map((w) => w.replace(/[.*+?^${}()|[\]\\%_]/g, "\\$&")); // regex- OCH like-metatecken
   if (words.length === 0) return { stats: null, rows: [], series: [] };
@@ -1505,8 +1507,9 @@ export async function priceLookup(
   if (house) { extra += ` AND ph.house = $${++p}`; params.push(house); }
   // Skydda premium-datat: ett SÅLT objekt kan aldrig ha sluttid i framtiden. Filtrera bort
   // ev. för tidigt finaliserade rader (behåll NULL = arkiv-backfill utan sluttid).
+  const partsGate = includeParts ? "" : " AND (ph.category IS NULL OR ph.category NOT LIKE 'fordon/bildelar%')";
   const base = `FROM price_history ph WHERE ph.sold AND ph.final_bid > 0
-    AND (ph.ended_at IS NULL OR ph.ended_at <= now()) AND ${conds}${extra}`;
+    AND (ph.ended_at IS NULL OR ph.ended_at <= now()) AND ${conds}${extra}${partsGate}`;
   const PRICE = `COALESCE(ph.final_total, ph.final_bid)`; // total inkl. avgifter+moms
   const [agg, list, ser] = await Promise.all([
     pool.query<{ count: string; min: string; p25: string; median: string; avg: string; p75: string; max: string }>(

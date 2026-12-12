@@ -18,7 +18,7 @@ export function normalizeLocation(loc: string): string {
 /** Ett Nominatim-uppslag. { lat, lon } eller null (ej hittad/fel). */
 async function nominatim(place: string): Promise<{ lat: number; lon: number } | null> {
   try {
-    const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(place)}&format=jsonv2&limit=1&accept-language=sv`;
+    const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(place)}&format=jsonv2&limit=1&countrycodes=se&accept-language=sv`;
     const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(15_000) });
     if (!res.ok) return null;
     const arr = (await res.json()) as { lat?: string; lon?: string }[];
@@ -85,7 +85,7 @@ export async function geocodeSuggest(q: string): Promise<AddressSuggestion[]> {
       }
     }
     // Fallback: Nominatim-sök (server-side, egen User-Agent).
-    const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=jsonv2&limit=6&accept-language=sv`;
+    const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=jsonv2&limit=6&countrycodes=se&accept-language=sv`;
     const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(5000) });
     if (!res.ok) return [];
     const arr = (await res.json()) as { display_name?: string; lat?: string; lon?: string }[];
