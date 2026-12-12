@@ -478,6 +478,64 @@
   .ahswitch input:checked~.track{background:var(--accent)}
   .ahswitch input:checked~.knob{transform:translateX(20px)}
   .ahnote{font-size:12.5px;color:var(--ink-faint);margin-top:10px}
+  /* Admin: flikar + API-nycklar + tierar + usage */
+  .adm-tabs{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}
+  .adm-tab{appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--ink-soft);font:600 13.5px/1 inherit;padding:9px 14px;border-radius:99px;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
+  .adm-tab:hover{border-color:var(--line-2)}
+  .adm-tab.active{background:var(--ds-primary);border-color:var(--ds-primary);color:#fff}
+  .adm-sec{display:none}
+  .adm-sec.active{display:block}
+  .ak-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+  .ak-bar .rp-sub{margin:0}
+  .ak-form{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:16px}
+  .ak-form label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--ink-faint);font-weight:600}
+  .ak-form input[type=text],.ak-form select,.ak-form input[type=number]{font:500 14px/1.2 inherit;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface);color:var(--ink);min-width:0}
+  .ak-form input[type=text]{width:180px}
+  .ak-form select{min-width:120px}
+  .ak-form input[type=number]{width:90px}
+  .ak-go{appearance:none;border:1px solid var(--ds-primary);background:var(--ds-primary);color:#fff;font:600 13.5px/1 inherit;padding:9px 16px;border-radius:var(--r-sm);cursor:pointer}
+  .ak-go:hover{filter:brightness(1.08)}
+  .ak-list{display:flex;flex-direction:column;gap:8px}
+  .ak-row{display:grid;grid-template-columns:minmax(120px,1.2fr) minmax(140px,1fr) auto auto auto;gap:12px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 14px}
+  .ak-row.off{opacity:.5}
+  .ak-row .ak-name{font-weight:600;font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ak-row .ak-val{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ak-row .ak-meta{font-size:12px;color:var(--ink-faint);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .ak-row select{font:500 12.5px/1.2 inherit;padding:6px 8px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface);color:var(--ink)}
+  .ak-btn{appearance:none;border:1px solid var(--line);background:transparent;color:var(--ink-soft);font:600 12.5px/1 inherit;padding:7px 11px;border-radius:var(--r-sm);cursor:pointer}
+  .ak-btn:hover{border-color:var(--line-2);color:var(--ink)}
+  .ak-btn.danger{color:#c0392b;border-color:rgba(192,57,43,.35)}
+  .ak-btn.danger:hover{background:rgba(192,57,43,.08)}
+  .ak-badge{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:3px 7px;border-radius:5px;background:var(--line);color:var(--ink-soft);margin-left:6px;vertical-align:1px}
+  .ak-badge.mcp{background:rgba(72,149,239,.15);color:#2b6cb0}
+  .ak-badge.off{background:rgba(192,57,43,.12);color:#c0392b}
+  .tier-list{display:flex;flex-direction:column;gap:8px;max-width:760px;margin-top:6px}
+  .tier-row{display:grid;grid-template-columns:minmax(90px,1fr) auto auto auto auto auto;gap:10px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 14px}
+  .tier-row .t-name{font-weight:600;font-size:14px}
+  .tier-row input{font:500 13px/1.2 inherit;padding:6px 8px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface);color:var(--ink);width:78px;text-align:right;font-variant-numeric:tabular-nums}
+  .tier-row input.t-w{width:64px}
+  .tier-row .t-lab{font-size:11px;color:var(--ink-faint);margin-bottom:3px;font-weight:600}
+  .tier-row .t-cell{display:flex;flex-direction:column;gap:2px}
+  .tier-row .t-mcp{font-size:12px;color:var(--ink-faint);white-space:nowrap}
+  .tier-row .t-mcp input{width:auto;transform:scale(1.1)}
+  .usage-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:18px}
+  .usage-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);padding:14px 16px}
+  .usage-card .uc-n{font-size:24px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+  .usage-card .uc-l{font-size:12px;color:var(--ink-faint);margin-top:2px}
+  .usage-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  @media(max-width:760px){.usage-grid{grid-template-columns:1fr}}
+  .usage-block h4{font-size:13px;font-weight:700;color:var(--ink-soft);margin:0 0 10px;text-transform:uppercase;letter-spacing:.05em}
+  .urow{display:flex;align-items:center;gap:10px;margin-bottom:7px;font-size:13px}
+  .urow .ul{flex:none;width:110px;color:var(--ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .urow .utr{flex:1;height:8px;background:var(--line);border-radius:99px;overflow:hidden}
+  .urow .utr i{display:block;height:100%;background:var(--ds-primary);border-radius:99px}
+  .urow .un{flex:none;width:64px;text-align:right;color:var(--ink-faint);font-variant-numeric:tabular-nums}
+  .ak-modal{position:fixed;inset:0;background:rgba(15,20,28,.55);display:flex;align-items:center;justify-content:center;z-index:99;padding:20px}
+  .ak-modal-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:22px 24px;max-width:520px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+  .ak-modal-card h3{margin:0 0 8px;font-size:17px}
+  .ak-modal-card p{font-size:13px;color:var(--ink-soft);margin:0 0 12px}
+  .ak-modal-card .ak-bigkey{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;background:var(--surface-2,rgba(0,0,0,.04));border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 12px;word-break:break-all;margin-bottom:14px}
+  .ak-modal-card .ak-acts{display:flex;gap:8px;justify-content:flex-end}
   .rp-cards{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:4px}
   .rp-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);padding:11px 15px;box-shadow:var(--sh-sm)}
   .rp-card .k{font-size:11px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.04em}
@@ -1307,13 +1365,60 @@ select.resvfilter:focus-visible{outline:2px solid var(--ds-primary);outline-offs
 
     <!-- Admin (egen sida /admin): hus-synlighet - slå av/på vilka auktionshus som syns. -->
     <div id="adminpanel" style="display:none">
-      <div class="rp-head">
-        <div>
-          <h2 class="rp-h">Admin – hus-synlighet</h2>
-          <p class="rp-sub">Slå av/på vilka auktionshus som syns i sök, listor och källfilter. Datan ligger kvar och krypet fortsätter – ändringen är direkt reversibel.</p>
-        </div>
+      <div class="adm-tabs" role="tablist">
+        <button class="adm-tab active" data-admtab="houses" type="button">Hus-synlighet</button>
+        <button class="adm-tab" data-admtab="apikeys" type="button">API-nycklar</button>
+        <button class="adm-tab" data-admtab="tiers" type="button">Tierar</button>
+        <button class="adm-tab" data-admtab="usage" type="button">Usage</button>
       </div>
-      <div class="ahlist" id="ahList"><div class="rp-empty">Laddar hus…</div></div>
+      <div class="adm-sec active" data-admsec="houses">
+        <div class="rp-head">
+          <div>
+            <h2 class="rp-h">Admin – hus-synlighet</h2>
+            <p class="rp-sub">Slå av/på vilka auktionshus som syns i sök, listor och källfilter. Datan ligger kvar och krypet fortsätter – ändringen är direkt reversibel.</p>
+          </div>
+        </div>
+        <div class="ahlist" id="ahList"><div class="rp-empty">Laddar hus…</div></div>
+      </div>
+      <div class="adm-sec" data-admsec="apikeys">
+        <div class="rp-head">
+          <div>
+            <h2 class="rp-h">API-nycklar</h2>
+            <p class="rp-sub">Skapa, begränsa och radera API-nycklar för externa klienter. Varje nyckel tilldelas en tier med gränser (se fliken Tierar).</p>
+          </div>
+        </div>
+        <div class="ak-form">
+          <label>Namn<input type="text" id="akNewName" placeholder="t.ex. min-app" maxlength="60"></label>
+          <label>Tier<select id="akNewTier"></select></label>
+          <label>MCP<input type="checkbox" id="akNewMcp" title="Tillåt även MCP-endpointen"></label>
+          <button class="ak-go" id="akCreate" type="button">Skapa nyckel</button>
+        </div>
+        <div class="ak-list" id="akList"><div class="rp-empty">Laddar nycklar…</div></div>
+      </div>
+      <div class="adm-sec" data-admsec="tiers">
+        <div class="rp-head">
+          <div>
+            <h2 class="rp-h">Tierar</h2>
+            <p class="rp-sub">Namngivna gränser för API-nycklar: hur många anrop per tidsfönster, dagligt tak och om MCP tillåts. Ändringar gäller direkt för alla nycklar i tieren.</p>
+          </div>
+          <button class="ak-go" id="tierAdd" type="button">+ Ny tier</button>
+        </div>
+        <div class="tier-list" id="tierList"><div class="rp-empty">Laddar tierar…</div></div>
+      </div>
+      <div class="adm-sec" data-admsec="usage">
+        <div class="rp-head">
+          <div>
+            <h2 class="rp-h">Usage</h2>
+            <p class="rp-sub">Requests per nyckel, endpoint och dag (sista 14 dagarna). Avvisade anrop (rate/daily limit) räknas som <code>rejected</code>.</p>
+          </div>
+        </div>
+        <div class="usage-cards" id="usageCards"></div>
+        <div class="usage-grid">
+          <div class="usage-block"><h4>Per endpoint</h4><div id="usageEndpoints"></div></div>
+          <div class="usage-block"><h4>Per dag</h4><div id="usageDays"></div></div>
+        </div>
+        <div class="usage-block" style="margin-top:18px"><h4>Per nyckel</h4><div id="usageKeys"></div></div>
+      </div>
     </div>
 
     <!-- Swipe-granskning (egen sida /swipe): Tinder-lik granskning av AI-kategorisering + prisjämförelse-matchning. -->
@@ -2537,7 +2642,180 @@ function enterAdminPage(){
   const g=document.getElementById("grid");if(g)g.style.display="none";
   const d=document.getElementById("discover");if(d)d.hidden=true;
   document.getElementById("adminpanel").style.display="block";
+  wireAdminTabs();
   loadAdminHouses();
+  loadApiKeys();
+  loadTiers();
+  loadUsage();
+  wireAkCreate();
+  wireTierAdd();
+}
+// ---- Admin-flikar: hus / apikeys / tiers / usage ----
+function wireAdminTabs(){
+  const tabs=document.querySelectorAll(".adm-tab");
+  tabs.forEach(t=>t.onclick=()=>{
+    tabs.forEach(x=>x.classList.remove("active"));
+    t.classList.add("active");
+    const sec=t.dataset.admtab;
+    document.querySelectorAll(".adm-sec").forEach(s=>s.classList.toggle("active",s.dataset.admsec===sec));
+    if(sec==="apikeys")loadApiKeys();
+    else if(sec==="tiers")loadTiers();
+    else if(sec==="usage")loadUsage();
+  });
+}
+// ---- API-nycklar ----
+let AK_TIERS=[];
+async function akFetch(path,opts){
+  const r=await fetch(`${API}${path}`,opts);
+  if(!r.ok){let e;try{e=(await r.json()).error;}catch{e=r.statusText}throw new Error(e);}
+  return r.json();
+}
+async function loadApiKeys(){
+  const el=document.getElementById("akList");
+  const sel=document.getElementById("akNewTier");
+  try{
+    const d=await akFetch("/admin/apikeys");
+    AK_TIERS=d.tiers||[];
+    if(sel)sel.innerHTML=AK_TIERS.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("");
+    if(!AK_TIERS.length){el.innerHTML=`<div class="rp-empty">Inga tierar. Skapa en i fliken Tierar.</div>`;return;}
+    const keys=d.keys||[];
+    if(!keys.length){el.innerHTML=`<div class="rp-empty">Inga nycklar ännu. Skapa den första ovan.</div>`;return;}
+    el.innerHTML=keys.map(k=>{
+      const tier=AK_TIERS.find(t=>t.id===k.tierId);
+      const mask=k.value?k.value.slice(0,7)+"…"+k.value.slice(-4):"";
+      return `<div class="ak-row${k.active?"":" off"}" data-id="${k.id}">
+        <span class="ak-name">${esc(k.name)}${k.mcpAllowed?'<span class="ak-badge mcp">MCP</span>':""}${k.active?"":'<span class="ak-badge off">OFF</span>'}</span>
+        <span class="ak-val" title="${esc(k.value)}">${esc(mask)}</span>
+        <select class="ak-tier" data-id="${k.id}">${AK_TIERS.map(t=>`<option value="${esc(t.id)}"${t.id===k.tierId?" selected":""}>${esc(t.name)}</option>`).join("")}</select>
+        <span class="ak-meta">${tier?`${fmt(tier.rateLimit)}/${Math.round(tier.windowMs/1000)}s · ${tier.dailyLimit==null?"∞":fmt(tier.dailyLimit)}/dag`:"?"} · ${k.lastUsedAt?new Date(k.lastUsedAt).toLocaleDateString("sv-SE"):"ej använd"}</span>
+        <span style="display:flex;gap:6px">
+          <button class="ak-btn ak-toggle" data-id="${k.id}" type="button">${k.active?"Slå av":"Slå på"}</button>
+          <button class="ak-btn ak-del danger" data-id="${k.id}" type="button">Radera</button>
+        </span>
+      </div>`;
+    }).join("");
+    el.querySelectorAll(".ak-tier").forEach(s=>s.onchange=async()=>{
+      try{await akFetch(`/admin/apikeys/${s.dataset.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({tierId:s.value})});loadApiKeys();}
+      catch(e){alert("Fel: "+e.message);}
+    });
+    el.querySelectorAll(".ak-toggle").forEach(b=>b.onclick=async()=>{
+      const k=keys.find(x=>String(x.id)===b.dataset.id);if(!k)return;
+      try{await akFetch(`/admin/apikeys/${b.dataset.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:!k.active})});loadApiKeys();}
+      catch(e){alert("Fel: "+e.message);}
+    });
+    el.querySelectorAll(".ak-del").forEach(b=>b.onclick=async()=>{
+      const k=keys.find(x=>String(x.id)===b.dataset.id);if(!k)return;
+      if(!confirm(`Radera nyckeln "${k.name}"? Klients som använder den får 403 direkt.`))return;
+      try{await akFetch(`/admin/apikeys/${b.dataset.id}`,{method:"DELETE"});loadApiKeys();}
+      catch(e){alert("Fel: "+e.message);}
+    });
+  }catch(e){el.innerHTML=`<div class="rp-empty">Kunde inte ladda nycklar: ${esc(e.message)}</div>`;}
+}
+function showKeyModal(name,value){
+  const old=document.getElementById("akModal");if(old)old.remove();
+  const m=document.createElement("div");m.id="akModal";m.className="ak-modal";
+  m.innerHTML=`<div class="ak-modal-card">
+    <h3>Nyckel skapad</h3>
+    <p>Kopiera nyckeln nu – den visas en gång och kan inte hämtas igen.</p>
+    <div class="ak-bigkey" id="akBigKey">${esc(value)}</div>
+    <div class="ak-acts">
+      <button class="ak-btn" id="akCopy" type="button">Kopiera</button>
+      <button class="ak-btn" id="akClose" type="button">Stäng</button>
+    </div>
+  </div>`;
+  document.body.appendChild(m);
+  m.addEventListener("click",e=>{if(e.target===m)m.remove();});
+  document.getElementById("akClose").onclick=()=>m.remove();
+  document.getElementById("akCopy").onclick=async()=>{try{await navigator.clipboard.writeText(value);document.getElementById("akCopy").textContent="Kopierad";}catch{}};
+}
+async function wireAkCreate(){
+  const btn=document.getElementById("akCreate");if(!btn)return;
+  btn.onclick=async()=>{
+    const name=document.getElementById("akNewName").value.trim();
+    const tierId=document.getElementById("akNewTier").value;
+    const mcp=document.getElementById("akNewMcp").checked;
+    if(!name){alert("Ange ett namn.");return;}
+    if(!tierId){alert("Välj en tier.");return;}
+    try{
+      const d=await akFetch("/admin/apikeys",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,tierId,mcpAllowed:mcp})});
+      document.getElementById("akNewName").value="";
+      showKeyModal(name,d.value);
+      loadApiKeys();
+    }catch(e){alert("Fel: "+e.message);}
+  };
+}
+// ---- Tierar ----
+let TIER_CACHE=[];
+async function loadTiers(){
+  const el=document.getElementById("tierList");
+  try{
+    const d=await akFetch("/admin/apikeys/tiers");
+    TIER_CACHE=d.tiers||[];
+    if(!TIER_CACHE.length){el.innerHTML=`<div class="rp-empty">Inga tierar.</div>`;return;}
+    el.innerHTML=TIER_CACHE.map(t=>`
+      <div class="tier-row" data-id="${esc(t.id)}">
+        <div class="t-cell"><span class="t-lab">Namn</span><input class="t-name" value="${esc(t.name)}" maxlength="40"></div>
+        <div class="t-cell"><span class="t-lab">Anrop / fönster</span><input class="t-rate" type="number" min="1" value="${t.rateLimit}"></div>
+        <div class="t-cell"><span class="t-lab">Fönster (s)</span><input class="t-w t-w" type="number" min="1" value="${Math.round(t.windowMs/1000)}"></div>
+        <div class="t-cell"><span class="t-lab">Dagligt tak</span><input class="t-daily" type="number" min="0" placeholder="∞" value="${t.dailyLimit==null?"":t.dailyLimit}"></div>
+        <label class="t-mcp"><input type="checkbox" class="t-mcpcb"${t.mcpAllowed?" checked":""}> MCP</label>
+        <button class="ak-btn t-del danger" type="button">Radera</button>
+      </div>`).join("");
+    el.querySelectorAll(".tier-row").forEach(row=>{
+      const id=row.dataset.id;
+      const save=async()=>{
+        const rate=Number(row.querySelector(".t-rate").value);
+        const w=Number(row.querySelector(".t-w").value);
+        const dailyRaw=row.querySelector(".t-daily").value;
+        const daily=dailyRaw===""||dailyRaw==null?null:Number(dailyRaw);
+        try{
+          await akFetch("/admin/apikeys/tiers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+            id,name:row.querySelector(".t-name").value.trim()||id,rateLimit:rate,windowMs:w*1000,dailyLimit:daily,mcpAllowed:row.querySelector(".t-mcpcb").checked
+          })});
+          loadTiers();
+        }catch(e){alert("Fel: "+e.message);}
+      };
+      row.querySelectorAll("input").forEach(i=>{i.onchange=save;i.onblur=save;});
+      row.querySelector(".t-del").onclick=async()=>{
+        if(!confirm(`Radera tieren "${id}"?`))return;
+        try{const d=await akFetch(`/admin/apikeys/tiers/${encodeURIComponent(id)}`,{method:"DELETE"});if(!d.deleted)alert(d.error||"Kunde inte radera.");loadTiers();}
+        catch(e){alert("Fel: "+e.message);}
+      };
+    });
+  }catch(e){el.innerHTML=`<div class="rp-empty">Kunde inte ladda tierar: ${esc(e.message)}</div>`;}
+}
+function wireTierAdd(){
+  const b=document.getElementById("tierAdd");if(!b)return;
+  b.onclick=async()=>{
+    const name=prompt("Tier-namn (t.ex. vip):","");
+    if(!name)return;
+    const id=name.trim().toLowerCase().replace(/[^a-z0-9]+/g,"-").slice(0,24);
+    if(!id){alert("Ogiltigt namn.");return;}
+    try{
+      await akFetch("/admin/apikeys/tiers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,name:name.trim(),rateLimit:60,windowMs:60000,dailyLimit:10000,mcpAllowed:false,sortOrder:99})});
+      loadTiers();loadApiKeys();
+    }catch(e){alert("Fel: "+e.message);}
+  };
+}
+// ---- Usage ----
+async function loadUsage(){
+  const cards=document.getElementById("usageCards");
+  const ep=document.getElementById("usageEndpoints");
+  const days=document.getElementById("usageDays");
+  const keys=document.getElementById("usageKeys");
+  try{
+    const d=await akFetch("/admin/apikeys/usage?days=14");
+    const t=d.totals||{};
+    cards.innerHTML=[
+      ["I dag",t.today],["Sista 7 d",t.week],["Totalt",t.total]
+    ].map(([l,n])=>`<div class="usage-card"><div class="uc-n">${fmt(n||0)}</div><div class="uc-l">${l}</div></div>`).join("");
+    const maxEp=Math.max(1,...(d.byEndpoint||[]).map(x=>x.count));
+    ep.innerHTML=(d.byEndpoint||[]).map(x=>`<div class="urow"><span class="ul" title="${esc(x.endpoint)}">${esc(x.endpoint)}</span><span class="utr"><i style="width:${Math.round(x.count/maxEp*100)}%"></i></span><span class="un">${fmt(x.count)}</span></div>`).join("")||`<div class="rp-empty">Ingen trafik ännu.</div>`;
+    const maxDay=Math.max(1,...(d.byDay||[]).map(x=>x.count));
+    days.innerHTML=(d.byDay||[]).map(x=>`<div class="urow"><span class="ul">${esc(x.day)}</span><span class="utr"><i style="width:${Math.round(x.count/maxDay*100)}%"></i></span><span class="un">${fmt(x.count)}</span></div>`).join("")||`<div class="rp-empty">Ingen trafik ännu.</div>`;
+    const maxKey=Math.max(1,...(d.keys||[]).map(x=>x.week));
+    keys.innerHTML=(d.keys||[]).map(k=>`<div class="urow"><span class="ul" title="${esc(k.name)} (${esc(k.tierId)})">${esc(k.name)}</span><span class="utr"><i style="width:${Math.round(k.week/maxKey*100)}%"></i></span><span class="un">${fmt(k.week)}</span></div>`).join("")||`<div class="rp-empty">Inga nycklar.</div>`;
+  }catch(e){cards.innerHTML=`<div class="rp-empty">Kunde inte ladda usage: ${esc(e.message)}</div>`;}
 }
 // ---- Swipe-granskning (egen sida /swipe): kategorisering + prisjämförelse-matchning ----
 let swipeMode="categorization";

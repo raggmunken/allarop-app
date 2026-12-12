@@ -388,3 +388,36 @@ CREATE TABLE IF NOT EXISTS job_state (
   done         BOOLEAN NOT NULL DEFAULT false,
   updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- API-nycklar (hanteras i /admin). value = full key (visas till ägaren vid
+-- skapande). tier_id → api_key_tiers. mcp_allowed: bara master- och
+-- mcp-prefixade nycklar öppnar MCP-endpointen.
+CREATE TABLE IF NOT EXISTS api_key_tiers (
+  id            TEXT PRIMARY KEY,    -- t.ex. "free", "pro"
+  name          TEXT NOT NULL,
+  rate_limit    INTEGER NOT NULL,    -- requests per window
+  window_ms     INTEGER NOT NULL,
+  daily_limit   INTEGER,             -- NULL = oändligt
+  mcp_allowed   BOOLEAN NOT NULL DEFAULT false,
+  sort_order    INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS api_keys (
+  id            BIGSERIAL PRIMARY KEY,
+  name          TEXT NOT NULL,
+  value         TEXT NOT NULL UNIQUE,
+  tier_id       TEXT NOT NULL REFERENCES api_key_tiers(id),
+  mcp_allowed   BOOLEAN NOT NULL DEFAULT false,
+  active        BOOLEAN NOT NULL DEFAULT true,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_used_at  TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS api_keys_value_idx ON api_keys (value);
+-- Usage: en rad per (key, day, endpoint). Aggregated by the API per request.
+CREATE TABLE IF NOT EXISTS api_usage (
+  key_id        BIGINT NOT NULL REFERENCES api_keys(id) ON DELETE CASCADE,
+  day           DATE NOT NULL,
+  endpoint      TEXT NOT NULL,       -- t.ex. "/items", "/mcp", "429"
+  count         BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (key_id, day, endpoint)
+);
+CREATE INDEX IF NOT EXISTS api_usage_day_idx ON api_usage (day);

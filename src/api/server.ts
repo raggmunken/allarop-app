@@ -59,6 +59,11 @@ import { rateLimit } from "./ratelimit.ts";
 import { handleSeoPage } from "./seo-pages.ts";
 import { INDEXNOW_KEY } from "../scheduler/indexnow.ts";
 import { gateActive, requireApiKey, siteKeyCookieHeader } from "./apikey.ts";
+import {
+  ensureTiers, listTiers, upsertTier, deleteTier, invalidateTierCache,
+  createKey, listKeys, updateKey, deleteKey, usageStats,
+  type Tier,
+} from "../db/apikeys.ts";
 import { handleMcpRequest, mcpDiscoveryJson } from "./mcp.ts";
 
 const WEB_DIR = join(dirname(fileURLToPath(import.meta.url)), "../../web");
@@ -138,7 +143,7 @@ async function serveHtmlFile(res: ServerResponse, file: string, extraHeaders?: R
     };
     // API-nyckelgate: ge SPA:n en httpOnly `site`-cookie så dess XHR automatiskt
     // bär site-nyckeln (samma origin → godkänns). Krävs bara när gaten är aktiv.
-    if (gateActive()) headers["set-cookie"] = siteKeyCookieHeader();
+    if (await gateActive()) headers["set-cookie"] = siteKeyCookieHeader();
     res.writeHead(200, headers);
     res.end(html);
   } catch {
@@ -479,6 +484,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
   if (url.pathname === "/health") return send(res, 200, { ok: true });
 
+  // Admin: API-nycklar + tierar + usage (kräver admin-inlogg).
+  if (url.pathname.startsWith("/admin/apikeys")) return handleAdminApiKeys(req, res, url);
+
   // Objekt-djuplänk /objekt/<hus>/<id> (SPA-rutt): klienten pushState:ar hit när en
   // detaljvy öppnas, och IndexNow-pingarna (audit E11) pekar hit. VIKTIGT: denna ligger
   // EFTER SSR-dispatchen (handleSeoPage, injiceras av setup-skriptet före /health) så
@@ -488,7 +496,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
   // ---- Allarop MCP (key-gated JSON-RPC over POST /mcp) ----
   if (url.pathname === "/mcp" && req.method === "POST") {
-    if (requireApiKey(req, res, url, { mcp: true })) return;
+    if (await requireApiKey(req, res, url, { mcp: true })) return;
     const body = await readBody(req);
     const out = await handleMcpRequest(body);
     if (out === null) { res.writeHead(202, { "content-type": "application/json" }); res.end(); return; }
@@ -518,7 +526,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     url.pathname === "/similar-visual" ||
     url.pathname === "/items" ||
     (parts[0] === "items" && parts.length === 3);
-  if (isDataEndpoint && requireApiKey(req, res, url)) return;
+  if (isDataEndpoint && (await requireApiKey(req, res, url))) return;
 
   // Växelkurser (SEK per enhet) för att visa ungefärligt SEK-pris på utländska objekt.
   if (url.pathname === "/rates") return send(res, 200, await sekRates());
@@ -1146,6 +1154,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 export function startApi(port = Number(process.env.PORT ?? 3000)): void {
   // Vägrar starta i produktion utan admin-lösenord (annars vore skyddet öppet).
   assertAuthConfig();
+  // Seedar tier-tabellen (idempotent) så /admin kan räkna på tierar direkt.
+  void ensureTiers().catch((e) => console.error("ensureTiers misslyckades", e));
   const server = createServer((req, res) => {
     handle(req, res).catch((e) => send(res, 500, { error: String(e) }));
   });
@@ -1153,4 +1163,116 @@ export function startApi(port = Number(process.env.PORT ?? 3000)): void {
     console.log(`API lyssnar på http://localhost:${port}`);
     console.log(`  prova: http://localhost:${port}/items?q=truck`);
   });
+}
+
+// ---- Admin: API-nycklar + tierar + usage ----
+// Hanteras i /admin. Alla routes kräver admin-inlogg (requireAdmin).
+// Tierar: namngivna gränser (rate per fönster + dagligt tak + MCP).
+// Nycklar: skapas med ett valfritt namn + tier; value returneras en gång.
+function tierFromBody(b: Record<string, unknown>): Tier | null {
+  if (typeof b.id !== "string" || !b.id.trim()) return null;
+  const rateLimit = Number(b.rateLimit ?? b.rate_limit);
+  const windowMs = Number(b.windowMs ?? b.window_ms);
+  const dailyRaw = b.dailyLimit ?? b.daily_limit ?? null;
+  const dailyLimit = dailyRaw == null || dailyRaw === "" ? null : Number(dailyRaw);
+  if (!Number.isFinite(rateLimit) || !Number.isFinite(windowMs) || (dailyLimit != null && !Number.isFinite(dailyLimit))) return null;
+  return {
+    id: b.id.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-"),
+    name: String(b.name ?? b.id).trim() || b.id.trim(),
+    rateLimit: Math.max(1, Math.floor(rateLimit)),
+    windowMs: Math.max(1000, Math.floor(windowMs)),
+    dailyLimit: dailyLimit == null ? null : Math.max(1, Math.floor(dailyLimit)),
+    mcpAllowed: b.mcpAllowed === true || b.mcp_allowed === true,
+    sortOrder: Number(b.sortOrder ?? b.sort_order ?? 0) || 0,
+  };
+}
+
+async function handleAdminApiKeys(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  if (!requireAdmin(req, res)) return;
+  const p = url.pathname;
+  const method = req.method;
+
+  // Tier- och usage-routes först - de ligger UNDER /admin/apikeys/ och skulle
+  // annars fångas av den generiska /admin/apikeys/:id-routen (id = "tiers"/"usage").
+  if (p === "/admin/apikeys/tiers" && method === "GET") {
+    return send(res, 200, { tiers: await listTiers() });
+  }
+  if (p === "/admin/apikeys/tiers" && method === "POST") {
+    let b: Record<string, unknown>;
+    try { b = JSON.parse(await readBody(req)); } catch { return send(res, 400, { error: "ogiltig JSON" }); }
+    const t = tierFromBody(b);
+    if (!t) return send(res, 400, { error: "ogiltig tier: kräver id, rateLimit, windowMs" });
+    await upsertTier(t);
+    invalidateTierCache();
+    return send(res, 200, { ok: true, tier: t });
+  }
+  if (p.startsWith("/admin/apikeys/tiers/") && method === "DELETE") {
+    const id = p.split("/").pop() ?? "";
+    try {
+      const deleted = await deleteTier(id);
+      invalidateTierCache();
+      return send(res, 200, { ok: true, deleted });
+    } catch (e) {
+      return send(res, 400, { error: String(e instanceof Error ? e.message : e) });
+    }
+  }
+  if (p === "/admin/apikeys/usage" && method === "GET") {
+    const days = Math.min(90, Math.max(1, Number(url.searchParams.get("days") ?? 14) || 14));
+    return send(res, 200, await usageStats(days));
+  }
+
+  // GET /admin/apikeys → { keys, tiers }
+  if (p === "/admin/apikeys" && method === "GET") {
+    const [keys, tiers] = await Promise.all([listKeys(), listTiers()]);
+    return send(res, 200, { keys, tiers });
+  }
+
+  // POST /admin/apikeys → create key. Body: {name, tierId, mcpAllowed}
+  if (p === "/admin/apikeys" && method === "POST") {
+    let b: Record<string, unknown>;
+    try { b = JSON.parse(await readBody(req)); } catch { return send(res, 400, { error: "ogiltig JSON" }); }
+    const name = typeof b.name === "string" ? b.name.trim() : "";
+    const tierId = typeof b.tierId === "string" ? b.tierId : "";
+    const mcpAllowed = b.mcpAllowed === true;
+    if (!name || !tierId) return send(res, 400, { error: "name + tierId krävs" });
+    try {
+      const { key, value } = await createKey(name, tierId, mcpAllowed);
+      invalidateTierCache();
+      return send(res, 200, { ok: true, key, value });
+    } catch (e) {
+      return send(res, 400, { error: String(e instanceof Error ? e.message : e) });
+    }
+  }
+
+  // PATCH /admin/apikeys/:id → update. Body: {name?, tierId?, mcpAllowed?, active?}
+  if (p.startsWith("/admin/apikeys/") && method === "PATCH") {
+    const id = Number(p.split("/").pop());
+    if (!Number.isFinite(id)) return send(res, 400, { error: "ogiltigt id" });
+    let b: Record<string, unknown>;
+    try { b = JSON.parse(await readBody(req)); } catch { return send(res, 400, { error: "ogiltig JSON" }); }
+    const patch: { name?: string; tierId?: string; mcpAllowed?: boolean; active?: boolean } = {};
+    if (typeof b.name === "string") patch.name = b.name;
+    if (typeof b.tierId === "string") patch.tierId = b.tierId;
+    if (typeof b.mcpAllowed === "boolean") patch.mcpAllowed = b.mcpAllowed;
+    if (typeof b.active === "boolean") patch.active = b.active;
+    if (!Object.keys(patch).length) return send(res, 400, { error: "ingenting att uppdatera" });
+    try {
+      await updateKey(id, patch);
+      invalidateTierCache();
+      return send(res, 200, { ok: true });
+    } catch (e) {
+      return send(res, 400, { error: String(e instanceof Error ? e.message : e) });
+    }
+  }
+
+  // DELETE /admin/apikeys/:id
+  if (p.startsWith("/admin/apikeys/") && method === "DELETE") {
+    const id = Number(p.split("/").pop());
+    if (!Number.isFinite(id)) return send(res, 400, { error: "ogiltigt id" });
+    await deleteKey(id);
+    invalidateTierCache();
+    return send(res, 200, { ok: true });
+  }
+
+  return send(res, 404, { error: "okänd admin-route" });
 }
