@@ -80,7 +80,8 @@ function cookieValue(req: IncomingMessage): string | null {
 
 /** True if Origin/Referer (when present) points at this same host. */
 function sameOriginContext(req: IncomingMessage, url: URL): boolean {
-  const host = url.host;
+  // Host-headern från anropet (url byggs med bas http://localhost, så url.host är fel bakom proxy).
+  const host = String(req.headers.host ?? url.host);
   const origin = req.headers.origin;
   if (typeof origin === "string" && origin.length > 0) {
     try {
