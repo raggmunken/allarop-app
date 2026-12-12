@@ -83,7 +83,7 @@ Den här guiden går igenom alla aktörer som spelar roll: vad de säljer, vad d
 
 **Avgiftsfria undantagen:** förutom Kronofogden är Auktiona den enda aktör helt utan köparavgift, och de ger dessutom 14 dagars ångerrätt för privatpersoner. Blinto publicerar sin inropsavgift öppet per objekt, med 5 dagars betalning och 15 dagars hämtning.
 
-Alla 29 källor finns samlade här på Allarop, se till exempel [Klaraviks objekt](/auktioner/klaravik), [KVD:s objekt](/auktioner/kvd) och [Traderas objekt](/auktioner/tradera).
+Alla 80 källor finns samlade här på Allarop, se till exempel [Klaraviks objekt](/auktioner/klaravik), [KVD:s objekt](/auktioner/kvd) och [Traderas objekt](/auktioner/tradera).
 
 ## Så väljer du rätt sajt för det du söker
 

@@ -58,6 +58,8 @@ import {
 import { rateLimit } from "./ratelimit.ts";
 import { handleSeoPage } from "./seo-pages.ts";
 import { INDEXNOW_KEY } from "../scheduler/indexnow.ts";
+import { gateActive, requireApiKey, siteKeyCookieHeader } from "./apikey.ts";
+import { handleMcpRequest, mcpDiscoveryJson } from "./mcp.ts";
 
 const WEB_DIR = join(dirname(fileURLToPath(import.meta.url)), "../../web");
 
@@ -79,6 +81,30 @@ const SECURITY_HEADERS: Record<string, string> = {
     "connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'",
 };
 
+// Käll-/objekträkning för serverinjicering i HTML (meta/og/twitter/JSON-LD/hero).
+// Cacha 60 s så varje HTML-servis inte slår mot DB:en; listHouses() är en billig
+// GROUP BY som redan exkluderar dolda hus (getHiddenHouses) → exakt "aktiva källor".
+// HOUSE_NAMES-registret används som fallback om DB:en är nere, så HTML:en aldrig
+// levereras med råa placeholder.
+const FALLBACK_HOUSES = Object.entries(HOUSE_NAMES).map(([key, name]) => ({ key, name }));
+const FALLBACK_TOTAL = "39 000";
+let srcStats: { at: number; houses: { key: string; name: string }[]; total: number } = { at: 0, houses: [], total: 0 };
+const SRC_STATS_TTL_MS = 60_000;
+async function sourceStats(): Promise<{ houses: { key: string; name: string }[]; total: number }> {
+  if (Date.now() - srcStats.at < SRC_STATS_TTL_MS) return srcStats;
+  try {
+    const hs = await listHouses();
+    srcStats = {
+      at: Date.now(),
+      houses: hs.map((h) => ({ key: h.house, name: houseName(h.house) })),
+      total: hs.reduce((s, h) => s + h.item_count, 0),
+    };
+  } catch {
+    srcStats = { at: Date.now() + 5_000, houses: srcStats.houses, total: srcStats.total }; // DB fel → håll senast / tomt
+  }
+  return srcStats;
+}
+
 async function serveHtmlFile(res: ServerResponse, file: string, extraHeaders?: Record<string, string>): Promise<void> {
   try {
     let html = (await readFile(join(WEB_DIR, file))).toString("utf-8");
@@ -87,15 +113,33 @@ async function serveHtmlFile(res: ServerResponse, file: string, extraHeaders?: R
     // får korrekta namn på första målningssteget utan ett extra fetch.
     if (file === "index.html") {
       html = html.replace("<body>", `<body><script>window.HOUSE_NAMES=${JSON.stringify(HOUSE_NAMES)}</script>`);
+      // Dynamisk käll-/objekträkning: byt ut __N__ / __TOTAL__ / __ITEMS__ mot riktiga
+      // siffror så meta/og/twitter/JSON-LD/hero alltid speglar antalet aktiva källor
+      // (crawler-sees). numberOfItems och itemListElement byggs ur samma lista → konsistent.
+      const { houses: live, total } = await sourceStats();
+      const houses = live.length ? live : FALLBACK_HOUSES;
+      const items = houses.map((h, i) =>
+        `{"@type":"ListItem","position":${i + 1},"name":${JSON.stringify(h.name)},"url":"https://allarop.se/auktioner/${h.key}"}`).join(",");
+      html = html.replaceAll("__N__", String(houses.length));
+      html = html.replaceAll("__TOTAL__", total > 0 ? total.toLocaleString("sv-SE") : FALLBACK_TOTAL);
+      html = html.replaceAll("__ITEMS__", items);
+    }
+    if (file === "juridik.html") {
+      const { houses: live } = await sourceStats();
+      html = html.replaceAll("__N__", String(live.length ? live.length : FALLBACK_HOUSES.length));
     }
     // no-store: HTML:en bär all inline-JS/CSS och byts vid varje ombygge → aldrig cacha,
     // annars ser man en gammal version tills man hård-laddar (Ctrl+Shift+R).
-    res.writeHead(200, {
+    const headers: Record<string, string> = {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
       ...SECURITY_HEADERS,
       ...extraHeaders,
-    });
+    };
+    // API-nyckelgate: ge SPA:n en httpOnly `site`-cookie så dess XHR automatiskt
+    // bär site-nyckeln (samma origin → godkänns). Krävs bara när gaten är aktiv.
+    if (gateActive()) headers["set-cookie"] = siteKeyCookieHeader();
+    res.writeHead(200, headers);
     res.end(html);
   } catch {
     res.writeHead(500, { "content-type": "text/plain" });
@@ -441,6 +485,40 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   // kända objekt serveras som SSR med Product-schema — denna fallback (200 + app-skal)
   // gäller bara objekt som SSR inte känner igen (okända/borttagna), i stället för 404.
   if (parts[0] === "objekt" && parts.length === 3) return serveApp(res);
+
+  // ---- Allarop MCP (key-gated JSON-RPC over POST /mcp) ----
+  if (url.pathname === "/mcp" && req.method === "POST") {
+    if (requireApiKey(req, res, url, { mcp: true })) return;
+    const body = await readBody(req);
+    const out = await handleMcpRequest(body);
+    if (out === null) { res.writeHead(202, { "content-type": "application/json" }); res.end(); return; }
+    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+    res.end(JSON.stringify(out));
+    return;
+  }
+  // Machine-readable MCP discovery (public: tool names only, no data).
+  if (url.pathname === "/mcp.json") {
+    const base = `https://${req.headers.host ?? "allarop.se"}`;
+    res.writeHead(200, { "content-type": "application/json", "cache-control": "public, max-age=600" });
+    res.end(JSON.stringify(mcpDiscoveryJson(base)));
+    return;
+  }
+
+  // ---- API-nyckelgate för publika data-endpoints (JSON) ----
+  // The SPA is same-origin and auto-carries the `site` cookie (set on HTML
+  // responses), so it keeps working with no user-visible key. External
+  // clients (scrapers, MCP, other apps) must present an API key. Admin /
+  // personal endpoints are already behind requireAdmin and are NOT gated here.
+  const isDataEndpoint =
+    url.pathname === "/rates" ||
+    url.pathname === "/categories" ||
+    url.pathname === "/locations" ||
+    url.pathname === "/price-stats" ||
+    url.pathname === "/houses" ||
+    url.pathname === "/similar-visual" ||
+    url.pathname === "/items" ||
+    (parts[0] === "items" && parts.length === 3);
+  if (isDataEndpoint && requireApiKey(req, res, url)) return;
 
   // Växelkurser (SEK per enhet) för att visa ungefärligt SEK-pris på utländska objekt.
   if (url.pathname === "/rates") return send(res, 200, await sekRates());

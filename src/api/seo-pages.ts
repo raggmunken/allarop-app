@@ -293,6 +293,15 @@ footer.ft .foot-in{display:flex;justify-content:space-between;flex-wrap:wrap;gap
 .prose ul,.prose ol{margin:14px 0;padding-left:1.4em}
 .prose li{margin:6px 0}
 .prose blockquote{border-left:3px solid var(--accent);padding:2px 0 2px 18px;margin:20px 0;color:var(--ink);font-style:italic;background:transparent}
+.prose code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;background:#e9e6dd;border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+.prose pre{background:#16181d;color:#e8e6df;border:1px solid #2a2d35;border-radius:var(--r-sm);padding:16px 18px;overflow-x:auto;margin:16px 0;max-width:none}
+.prose pre code{background:none;border:0;padding:0;color:inherit;font-size:13.5px;line-height:1.55}
+.prose pre .cm{color:#8b93a1}
+.api-table{width:100%;max-width:none;border-collapse:collapse;font-size:14px;margin:16px 0}
+.api-table th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-faint);text-align:left;padding:8px 10px;border-bottom:2px solid var(--line-2)}
+.api-table td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+.api-table td code{white-space:nowrap}
+.api-table tr:hover td{background:#faf9f5}
 .prose table{font-size:15px}
 .prose th,.prose td{padding:10px 12px}
 .prose img{border-radius:var(--r-sm)}
@@ -444,7 +453,8 @@ async function renderCategory(hit: CatHit): Promise<string> {
           `<a class="chip" href="/kategori/${hit.key}/${s.key}">${esc(s.label)}</a>`).join("")}</div>`;
       })()
     : "";
-  const intro = `Bläddra bland <strong>${label.toLowerCase()}</strong> från alla Sveriges nätauktioner. Vi samlar objekt från 29 auktionssajter så att du kan jämföra och hitta fynd på ett ställe – med det verkliga totalpriset inklusive avgifter.`;
+  const nHouses = (await listHouses().catch(() => [])).length || Object.keys(HOUSE_NAMES).length;
+  const intro = `Bläddra bland <strong>${label.toLowerCase()}</strong> från alla Sveriges nätauktioner. Vi samlar objekt från ${nHouses} auktionssajter så att du kan jämföra och hitta fynd på ett ställe – med det verkliga totalpriset inklusive avgifter.`;
   const { byCat } = guideLinksIndex();
   const catGuides = [...(byCat.get(hit.key) ?? []), ...(hit.main !== hit.key ? (byCat.get(hit.main) ?? []) : [])];
   const body = subChips + gridOrEmpty(rows, `Inga aktiva ${label.toLowerCase()} just nu.`) + relatedChips(hit.key) + guidesModule(catGuides);
@@ -524,10 +534,10 @@ const GUIDE_VAD_AR_FAQ: { q: string; a: string }[] = [
   { q: "Hur vet jag vad jag köper?",
     a: "Objekt på nätauktion säljs i befintligt skick och som köpare har du undersökningsplikt. Läs beskrivningen noggrant, titta på alla bilder och utnyttja provvisningen när den erbjuds. Fel som framgått av beskrivningen kan du normalt inte reklamera efteråt." },
   { q: "Vem äger auktionerna som visas på Allarop?",
-    a: "Ingen av dem – Allarop är en aggregator och mellanhand. Vi samlar objekt från 29 svenska auktionssajter i ett sökindex, men all budgivning, betalning och hämtning sker hos respektive auktionshus." },
+    a: "Ingen av dem – Allarop är en aggregator och mellanhand. Vi samlar objekt från __N__ svenska auktionssajter i ett sökindex, men all budgivning, betalning och hämtning sker hos respektive auktionshus." },
 ];
 
-function renderGuide(): string {
+async function renderGuide(): Promise<string> {
   const canonical = `${SITE}/guide/vad-ar-natauktioner`;
   const title = "Vad är en nätauktion? Så fungerar svenska nätauktioner | Allarop";
   const desc = "Guide till nätauktioner i Sverige: så fungerar budgivning, avgifter och totalpris, konkurs- och kronofogdeauktioner – och hur du hittar alla nätauktioner på ett ställe.";
@@ -553,7 +563,7 @@ function renderGuide(): string {
 <h2>Undersökningsplikt och provvisning</h2>
 <p>Objekt på nätauktion säljs i befintligt skick, och som köpare har du en långtgående <strong>undersökningsplikt</strong>. Det innebär att fel du kunnat upptäcka – i bilder, beskrivning eller vid visning – normalt inte kan reklameras i efterhand. Använd därför alltid provvisningen när den erbjuds, ställ frågor till auktionshuset och läs skickbeskrivningen i detalj. Det är den enskilt viktigaste rutinen för att buda tryggt.</p>
 <h2>Alla nätauktioner på ett ställe</h2>
-<p>Utbudet är splittrat: varje auktionshus har sin egen sajt, sitt eget kontosystem och sina egna villkor. I stället för att bevaka tjugotalet auktionsajter var för sig samlar Allarop alla Sveriges nätauktioner i ett sökfält. Du söker, följer och jämför objekt från Klaravik, Auctionet, PS Auction, Blinto, Tradera och många fler – med totalpris inklusive avgifter – helt gratis. Budgivningen sker alltid hos respektive auktionshus.</p>
+<p>Utbudet är splittrat: varje auktionshus har sin egen sajt, sitt eget kontosystem och sina egna villkor. I stället för att bevaka de många auktionsajterna var för sig samlar Allarop alla Sveriges nätauktioner i ett sökfält. Du söker, följer och jämför objekt från Klaravik, Auctionet, PS Auction, Blinto, Tradera och många fler – med totalpris inklusive avgifter – helt gratis. Budgivningen sker alltid hos respektive auktionshus.</p>
 <p>Vill du gå djupare? Se <a href="/guide">alla Allarops guider</a> om budgivning, avgifter, konkursauktioner och köpråd.</p>
 <h2>Vanliga frågor</h2>
 ${faqHtml}
@@ -565,7 +575,7 @@ ${faqHtml}
 <li><a href="https://www.klaravik.se/" target="_blank" rel="noopener">Klaravik</a> – villkor för maskin- och konkursauktioner</li>
 </ul>
 </div>` + relatedChips("");
-  return layout({
+  const html = layout({
     title, desc, canonical, h1: "Vad är en nätauktion?",
     intro: "Allt du behöver veta om svenska nätauktioner – budgivning, avgifter, totalpris och var du hittar dem alla samlade.",
     crumbs, bodyHtml: body,
@@ -582,6 +592,9 @@ ${faqHtml}
       { ...faqLdEntity(GUIDE_VAD_AR_FAQ)!, "@id": `${canonical}#faq` },
     ],
   });
+  // Byt ut __N__ mot aktuellt källantal (FAQ-text + FAQPage-schema). Fallback till husregistret om DB:n är nere.
+  const nHouses = (await listHouses().catch(() => [])).length || Object.keys(HOUSE_NAMES).length;
+  return html.replaceAll("__N__", String(nHouses));
 }
 
 // ── 56 guider (markdown-artiklar) ─────────────────────────────────────────────
@@ -1414,7 +1427,9 @@ function startSsrWarmer(): void {
   const base = `http://127.0.0.1:${process.env.PORT ?? 3000}`;
   const run = async () => {
     try { HIDDEN_HOUSES = new Set(await getHiddenHouses()); } catch { /* behåll senaste */ }
-    for (const u of await seoSitemapUrls()) {
+    let urls: string[];
+    try { urls = await seoSitemapUrls(); } catch { return; } // DB nere – hoppa över passet
+    for (const u of urls) {
       try { const r = await fetch(base + u.replace(SITE, ""), { signal: AbortSignal.timeout(60_000) }); await r.arrayBuffer(); } catch { /* nästa */ }
       await new Promise((r) => setTimeout(r, 300));
     }
@@ -1473,12 +1488,13 @@ function sendText(res: ServerResponse, contentType: string, body: string, cacheS
 }
 
 // ── llms.txt + robots.txt ─────────────────────────────────────────────────────
-function renderLlmsTxt(): string {
+function renderLlmsTxt(n: number, total: number): string {
+  const items = total > 0 ? `~${total.toLocaleString("sv-SE")} aktiva objekt` : "aktiva objekt";
   return `# Allarop
 
 > Samlingsplattform för alla Sveriges nätauktioner. Allarop äger inga auktioner själv – budgivningen sker alltid hos respektive auktionshus.
 
-Allarop samlar objekt från 29 svenska auktionssajter (Klaravik, Auctionet, PS Auction, Blinto, Tradera m.fl.) i ett sökbart index och visar det verkliga totalpriset inklusive avgifter, så att objekt kan jämföras rättvist mellan olika auktionshus. Tjänsten är gratis att använda.
+Allarop samlar objekt från ${n} svenska auktionssajter (Klaravik, Auctionet, PS Auction, Blinto, Tradera m.fl.) i ett sökbart index och visar det verkliga totalpriset inklusive avgifter, så att objekt kan jämföras rättvist mellan olika auktionshus. Tjänsten är gratis att använda.
 
 ## Vad sajten innehåller
 
@@ -1515,9 +1531,24 @@ Allarop samlar objekt från 29 svenska auktionssajter (Klaravik, Auctionet, PS A
 
 ## Data
 
-Indexet omfattar ~52 000 aktiva objekt från 29 källor, uppdaterat löpande.
+Indexet omfattar ${items} från ${n} källor, uppdaterat löpande.
 
 Slutpriser inklusive avgifter visas på avslutade objekt.
+
+## API & MCP (programmatic access)
+
+Allarop exposes its data through a key-gated JSON API and an MCP (Model Context
+Protocol) server, so AI agents and apps can search live auctions, read item
+details, and look up sold prices (hammer price + total incl. fees & moms).
+
+- MCP endpoint: \`${SITE}/mcp\` (JSON-RPC 2.0, streamable-HTTP)
+- MCP discovery: \`${SITE}/mcp.json\` (tool list, machine-readable)
+- Data API: \`${SITE}/items\`, \`${SITE}/items/<hus>/<id>\`, \`${SITE}/price-stats\`,
+  \`${SITE}/houses\`, \`${SITE}/categories\`, \`${SITE}/locations\`, \`${SITE}/rates\`
+- Auth: an API key is required for all data endpoints and the MCP. Send
+  \`Authorization: Bearer <key>\` (or \`X-API-Key: <key>\` / \`?api_key=<key>\`).
+  Contact the site owner to obtain a key. Free for now.
+- Documentation: [Allarop API](${SITE}/api) · [Allarop MCP](${SITE}/mcp)
 
 ## Optional
 
@@ -1595,7 +1626,7 @@ function renderRobotsTxt(): string {
  * /kontakt saknas medvetet - de redirectar numera till /om#<sektion> (duplicate-content-fix).
  * /rutt,/priser saknas medvetet - interna admin-gated verktyg, ska inte crawlas/indexeras
  * (samma skäl som DISALLOW_PATHS ovan). */
-const APP_PAGES = ["/", "/om"];
+const APP_PAGES = ["/", "/om", "/api", "/mcp"];
 const ITEMS_PER_SITEMAP = 45_000; // sitemap-spec-taket är 50 000 URL:er/fil
 
 type SitemapRow = { house: string; external_id: string; last_seen: Date | null };
@@ -1731,6 +1762,235 @@ const SITEMAP_XSL = `<?xml version="1.0" encoding="UTF-8"?>
  * Hanterar SEO-SSR-rutter. Returnerar true om rutten hanterades (svaret är skickat),
  * annars false (server.ts fortsätter med sina egna rutter).
  */
+// ── API-dokumentationssida (/api) ────────────────────────────────────────────
+function renderApiPage(): string {
+  const canonical = `${SITE}/api`;
+  const crumbs = [{ name: "Allarop", url: `${SITE}/` }, { name: "API" }];
+  const body = `
+<div class="prose">
+<p>Allarops publika API ger JSON-data över alla svenska nätauktioner som Allarop samlar: live-auktioner med <strong>verkligt totalpris</strong> (bud + köparavgift + moms), objekt i detalj, sålda objekt och prisstatistik. Använd det för egna appar, skrapers eller AI-agents – eller via <a href="/mcp">MCP</a>.</p>
+
+<div class="info-box" aria-label="Snabbfakta">
+<div><strong>Base URL</strong> ${SITE}</div>
+<div><strong>Format</strong> JSON</div>
+<div><strong>Auth</strong> API-nyckel</div>
+<div><strong>Pris</strong> Gratis just nu</div>
+</div>
+
+<h2>Authentication</h2>
+<p>Skicka din API-nyckel på ett av tre sätt:</p>
+<pre><code>Authorization: Bearer &lt;nyckel&gt;
+X-API-Key: &lt;nyckel&gt;
+?api_key=&lt;nyckel&gt;</code></pre>
+<p>Allarops egen sajt behöver ingen nyckel – den bär en httpOnly <code>site</code>-cookie som bara godkänns för requests med same-origin <code>Origin</code>/<code>Referer</code>. Externa klienter skickar sin egen nyckel. Saknas nyckel får du <code>403</code> med en pekar till denna sida. <a href="/mcp#api-keys">Så får du en nyckel →</a></p>
+
+<h2>Rate limits</h2>
+<table class="api-table">
+<tr><th>Endpoint</th><th>Limit per IP</th></tr>
+<tr><td>Alla endpoints (global)</td><td>600 / 60 s</td></tr>
+<tr><td><code>GET /items?q=…</code> (sök)</td><td>60 / 60 s</td></tr>
+<tr><td><code>GET /price-stats</code>, <code>GET /similar-visual</code></td><td>90 / 60 s</td></tr>
+</table>
+<p>Över limit ger <code>429</code> med <code>Retry-After</code>.</p>
+
+<h2>Endpoints</h2>
+<p>Alla list-endpoints tar <code>limit</code> (default 50, max 200) och <code>offset</code> för paginering.</p>
+
+<h3>GET /items – sök &amp; bläddra</h3>
+<p>Söker i hela katalogen. Med <code>q</code> körs samma hybrid-sök som på sajten (lexikal + semantisk); utan <code>q</code> listar den aktiva objekt.</p>
+<table class="api-table">
+<tr><th>Param</th><th>Beskrivning</th></tr>
+<tr><td><code>q</code></td><td>Fritextsök (titel, beskrivning, ort).</td></tr>
+<tr><td><code>house</code></td><td>Hus-nyckel, eller kommaseparerade (se <code>/houses</code>).</td></tr>
+<tr><td><code>category</code></td><td>Kategorinyckel, t.ex. <code>fordon</code> eller <code>fordon/bilar</code>.</td></tr>
+<tr><td><code>ort</code></td><td>Ort/region, t.ex. <code>stockholm</code>.</td></tr>
+<tr><td><code>pris_min</code> / <code>pris_max</code></td><td>Totalprisspann i SEK.</td></tr>
+<tr><td><code>slutar</code></td><td><code>24h</code>, <code>3d</code> eller <code>7d</code> – slutar inom perioden.</td></tr>
+<tr><td><code>reserve</code></td><td><code>met</code>, <code>not_met</code> eller <code>none</code>.</td></tr>
+<tr><td><code>konkurs</code></td><td><code>1</code> = bara konkurs-/Kronofogden-auktioner.</td></tr>
+<tr><td><code>ended</code></td><td><code>1</code> = inkludera avslutade.</td></tr>
+<tr><td><code>sort</code></td><td><code>ending</code>, <code>newest</code>, <code>price_high</code>, <code>price_low</code>, <code>bids</code>, <code>fewest</code>, <code>fynd</code>.</td></tr>
+<tr><td><code>smart</code> / <code>semantic</code></td><td><code>0</code> stänger av LLM-expansion / semantisk del.</td></tr>
+</table>
+<p><code>total_price</code> är siffran du vill ha: nuvarande bud + köparavgift + moms, i SEK.</p>
+
+<h3>GET /items/&lt;hus&gt;/&lt;id&gt; – ett objekt</h3>
+<p>Komplett detalj för ett objekt: attribut, bilder, budhistorik (senaste 100), nuvarande budgivare, fordonsdata (för fordon) och källans URL. <code>404</code> om okänt.</p>
+
+<h3>GET /price-stats?house=…&amp;id=…</h3>
+<p>&ldquo;Vad har liknande gått för?&rdquo; – statistik över jämförelseobjekt: <code>count</code>, <code>min</code>, <code>max</code>, <code>avg</code>, <code>median</code>, <code>p25</code>, <code>p75</code>, <code>current</code>, <code>loose</code>.</p>
+
+<h3>GET /houses</h3>
+<p>Samtliga anslutna auktionshus med antal aktiva objekt, plus säljare.</p>
+
+<h3>GET /categories</h3>
+<p>Kategoritaxonomi (huvud- och underkategorier) med antal aktiva objekt per nyckel.</p>
+
+<h3>GET /locations</h3>
+<p>Mest förekommande orter med antal objekt (topp 40).</p>
+
+<h3>GET /rates</h3>
+<p>Växelkurser i SEK per enhet, för ungefärliga SEK-priser på utländska objekt.</p>
+
+<h3>GET /similar-visual?house=…&amp;id=…</h3>
+<p>Aktiva objekt som är visuellt lika (bild-embeddings). <code>limit</code> max 40.</p>
+
+<h3>GET /price-lookup?q=… <span class="eyebrow" style="display:inline">admin</span></h3>
+<p>Sålda objekt + statistik för en fråga. <code>months</code> (0 = alla, max 120), <code>house</code>, <code>limit</code>. <code>?format=csv</code> ger nedladdningsbar CSV. Kräver admin-nyckel.</p>
+
+<h3>GET /price-history?q=… <span class="eyebrow" style="display:inline">admin</span></h3>
+<p>Prishistorik som tidsserie över sålda objekt. Kräver admin-nyckel.</p>
+
+<h3>GET /health</h3>
+<p><code>{"ok": true}</code></p>
+
+<h2>Exempel</h2>
+<pre><code># Aktiva bilar i Stockholm som slutar inom 24h
+curl "${SITE}/items?category=fordon/bilar&amp;ort=stockholm&amp;slutar=24h&amp;limit=5" \\
+  -H "Authorization: Bearer $ALLAROP_API_KEY"
+
+# Ett objekt i detalj
+curl "${SITE}/items/tradera/123456789" -H "Authorization: Bearer $ALLAROP_API_KEY"
+
+# Vad har en vintage-harley gått för?
+curl "${SITE}/price-lookup?q=vintage%20harley%20davidson" -H "Authorization: Bearer $ALLAROP_API_KEY"</code></pre>
+
+<h2>Felkoder</h2>
+<table class="api-table">
+<tr><th>Status</th><th>Betydelse</th></tr>
+<tr><td><code>403</code></td><td>Saknad/ogiltig API-nyckel.</td></tr>
+<tr><td><code>404</code></td><td>Okänt objekt/hus.</td></tr>
+<tr><td><code>429</code></td><td>Rate limit – se <code>Retry-After</code>.</td></tr>
+</table>
+
+<p>Bygg du med AI i bakhuvudet: samma data finns som <a href="/mcp">MCP-server</a> – <code>find_items</code>, <code>get_item</code>, <code>sold_items</code>, <code>price_lookup</code> och mer, redo för Claude, Cursor, OpenHands och alla andra MCP-klienter.</p>
+</div>`;
+  return layout({
+    title: "Allarop API – dokumentation | Allarop",
+    desc: "Allarops publika JSON-API: sök svenska nätauktioner med verkligt totalpris (bud + avgifter + moms), objekt i detalj, sålda objekt och prisstatistik. Gratis, med API-nyckel.",
+    canonical, h1: "Allarop API",
+    intro: "Publikt JSON-API för Allarops data: live-auktioner från Sveriges nätauktionsajter med det verkliga totalpriset, objekt i detalj, sålda objekt och prisstatistik.",
+    crumbs, bodyHtml: body,
+    jsonld: [
+      { "@type": "WebPage", "@id": canonical, url: canonical, name: "Allarop API", isPartOf: { "@id": `${SITE}/#website` } },
+      breadcrumb(crumbs.map((c) => ({ name: c.name, url: c.url }))),
+    ],
+  });
+}
+
+// ── MCP-guideresa (/mcp) ─────────────────────────────────────────────────────
+function renderMcpPage(): string {
+  const canonical = `${SITE}/mcp`;
+  const crumbs = [{ name: "Allarop", url: `${SITE}/` }, { name: "MCP" }];
+  const body = `
+<div class="prose">
+<p>Allarop är tillgänglig som en <strong>MCP-server</strong> (Model Context Protocol) – så Claude, Cursor, Windsurf, OpenHands eller din egen agent kan söka svenska nätauktioner, läsa objekt i detalj och slå upp <strong>sålda priser</strong>, alla med det verkliga totalpriset (bud + köparavgift + moms).</p>
+
+<div class="info-box" aria-label="Snabbfakta">
+<div><strong>Endpoint</strong> ${SITE}/mcp</div>
+<div><strong>Transport</strong> Streamable HTTP (JSON-RPC 2.0)</div>
+<div><strong>Auth</strong> API-nyckel</div>
+<div><strong>Pris</strong> Gratis just nu</div>
+</div>
+
+<h2>Koppla in din klient</h2>
+<p>Claude Desktop eller valfri MCP-klient:</p>
+<pre><code>{
+  "mcpServers": {
+    "allarop": {
+      "url": "${SITE}/mcp",
+      "headers": { "Authorization": "Bearer &lt;API_KEY&gt;" }
+    }
+  }
+}</code></pre>
+<p>Eller, om klienten bara tar en URL:</p>
+<pre><code>${SITE}/mcp?api_key=&lt;API_KEY&gt;</code></pre>
+<p>Claude Code / CLI:</p>
+<pre><code>claude mcp add allarop --transport http ${SITE}/mcp \\
+  --header "Authorization: Bearer &lt;API_KEY&gt;"</code></pre>
+<p>Upptäckning utan nyckel: <code>GET ${SITE}/mcp.json</code> ger endpoint och verktygslista (maskinläsbar, ingen data).</p>
+
+<h2>Verktyg</h2>
+<table class="api-table">
+<tr><th>Verktyg</th><th>Gör</th><th>Viktiga param</th></tr>
+<tr><td><code>find_items</code></td><td>Söker live-katalogen (hybrid-sök). Bläddra utan <code>q</code>.</td><td><code>q</code>, <code>house</code>, <code>category</code>, <code>location</code>, <code>priceMin</code>, <code>priceMax</code>, <code>endsBefore</code>, <code>sort</code>, <code>limit</code></td></tr>
+<tr><td><code>get_item</code></td><td>Komplett detalj: attribut, bilder, budhistorik, totalpris, källa.</td><td><code>house</code>, <code>id</code></td></tr>
+<tr><td><code>sold_items</code></td><td>Sålda objekt med slutpris (slag + total inkl. avgifter+moms).</td><td><code>q</code>, <code>house</code>, <code>category</code>, <code>months</code>, <code>limit</code></td></tr>
+<tr><td><code>price_lookup</code></td><td>Prisstatistik: min/median/avg/max + tidsserie.</td><td><code>q</code>, <code>house</code>, <code>months</code></td></tr>
+<tr><td><code>houses</code></td><td>Samtliga anslutna auktionshus med aktiva objekt.</td><td>–</td></tr>
+<tr><td><code>categories</code></td><td>Kategoriträd med antal objekt.</td><td>–</td></tr>
+</table>
+
+<h2>Exempel</h2>
+<pre><code>find_items    { q: "vintage harley davidson", sort: "fynd", limit: 10 }
+get_item      { house: "tradera", id: "123456789" }
+sold_items    { q: "rolex submariner", months: 24 }
+price_lookup  { q: "vintage harley davidson" }</code></pre>
+<p><code>find_items</code> returnerar <code>{ count, items }</code> där varje objekt har <code>current_bid</code>, <code>total_price</code> (SEK inkl. avgifter+moms), <code>ends_at</code>, <code>location</code>, <code>category</code>, <code>image</code> och <code>source_url</code>. <code>sold_items</code> ger <code>final_bid</code> och <code>final_total</code> per objekt.</p>
+
+<h2 id="api-keys">API-nycklar &amp; prenumeration</h2>
+<p><strong>Gratis just nu.</strong> Alla verktyg är tillgängliga utan kostnad.</p>
+<ul>
+<li>Nycklar ges ut per klient. Skicka ett mejl till <a href="mailto:info@allarop.se">info@allarop.se</a> med ditt namn och vad du vill bygga – så får du en nyckel.</li>
+<li>MCP-endpointen accepterar master-nyckeln eller nycklar med prefixet <code>mcp</code>. Sajts cookie accepteras <em>inte</em> för MCP (medvetet).</li>
+<li>Behöver du ett högre tak eller dedikerad kapacitet? Skriv till oss – vi kan utöka din nyckel.</li>
+</ul>
+
+<h3 id="prenumeration">Prenumeration (kommer senare)</h3>
+<p>När betalning slås på publicerar vi prenumerationer här. Planer som vi avser:</p>
+<table class="api-table">
+<tr><th>Nivå</th><th>Innehåll</th><th>Pris</th></tr>
+<tr><td>Gratis</td><td>Alla verktyg, grundtak (600 req/60 s), community-support.</td><td>0 kr</td></tr>
+<tr><td>Pro</td><td>Högre tak, priority support, tidig tillgång till nya verktyg.</td><td>kommer</td></tr>
+<tr><td>Team</td><td>Flera nycklar, högsta tak, SLA, dedikerad support.</td><td>kommer</td></tr>
+</table>
+<p>Existerande gratis-nycklar förblir giltiga – inget tvingas att betala. Ingen betalning krävs idag.</p>
+
+<h2>Testa manuellt</h2>
+<pre><code>curl -s ${SITE}/mcp \\
+  -H "Authorization: Bearer $ALLAROP_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"houses","arguments":{}}}'</code></pre>
+
+<h2>Protokoll</h2>
+<ul>
+<li><code>initialize</code> → serverinfo + capabilities (<code>tools</code>).</li>
+<li><code>tools/list</code> → de sex verktygen med JSON-scheman.</li>
+<li><code>tools/call</code> → <code>{ content: [{ type: "text", text: "&lt;json&gt;" }], structuredContent }</code>.</li>
+<li>Fel returneras som <code>isError: true</code> i verktygsresultatet, t.ex. <code>error: no item tradera/123</code>.</li>
+</ul>
+
+<p>Behöver du rått JSON i stället för MCP? Samma data finns som <a href="/api">REST-API</a>.</p>
+</div>`;
+  return layout({
+    title: "Allarop MCP – koppla in AI på svenska nätauktioner | Allarop",
+    desc: "Allarop som MCP-server: sök live-auktioner, läs objekt i detalj och slå upp sålda priser i Sveriges nätauktioner. Gratis, med API-nyckel. Claude, Cursor, OpenHands och alla MCP-klienter.",
+    canonical, h1: "Allarop MCP",
+    intro: "Koppla in AI på Sveriges nätauktioner: live-sök, objekt i detalj och sålda priser via MCP – med det verkliga totalpriset på varje objekt.",
+    crumbs, bodyHtml: body,
+    jsonld: [
+      {
+        "@type": "WebPage", "@id": canonical, url: canonical, name: "Allarop MCP",
+        isPartOf: { "@id": `${SITE}/#website` },
+        about: {
+          "@type": "SoftwareApplication", name: "Allarop MCP",
+          applicationCategory: "DeveloperApplication",
+          operatingSystem: "Any (HTTP)", url: canonical,
+          offers: { "@type": "Offer", price: "0", priceCurrency: "SEK" },
+        },
+      },
+      breadcrumb(crumbs.map((c) => ({ name: c.name, url: c.url }))),
+      {
+        "@type": "FAQPage", "@id": `${canonical}#faq`, mainEntity: [
+          { "@type": "Question", name: "Hur får jag en Allarop API-nyckel?", acceptedAnswer: { "@type": "Answer", text: "Mejla info@allarop.se med ditt namn och vad du vill bygga. Nycklar ges ut manuellt och är gratis just nu." } },
+          { "@type": "Question", name: "Vad kostar Allarop MCP?", acceptedAnswer: { "@type": "Answer", text: "Gratis just nu. När betalda nivåer införs publiceras prenumerationerna på " + SITE + "/mcp#prenumeration. Existerande gratis-nycklar förblir giltiga." } },
+          { "@type": "Question", name: "Vilka MCP-klienter fungerar med Allarop?", acceptedAnswer: { "@type": "Answer", text: "Alla MCP-klienter som stödjer streamable HTTP: Claude Desktop, Claude Code, Cursor, Windsurf, OpenHands och fler. Konfigurera endpointen https://allarop.se/mcp med ett Authorization-huvud." } },
+        ],
+      },
+    ],
+  });
+}
+
 export async function handleSeoPage(pathname: string, res: ServerResponse): Promise<boolean> {
   if (pathname === "/fee-examples.json") {
     sendText(res, "application/json; charset=utf-8", await renderFeeExamples(), 3600); return true;
@@ -1739,10 +1999,20 @@ export async function handleSeoPage(pathname: string, res: ServerResponse): Prom
     sendText(res, "text/plain; charset=utf-8", renderRobotsTxt(), 86400); return true;
   }
   if (pathname === "/llms.txt") {
-    sendText(res, "text/markdown; charset=utf-8", renderLlmsTxt(), 86400); return true;
+    // Aktiva källor + totalobjekt; fallback till husregistret om DB:n är nere.
+    const hs = await listHouses().catch(() => []);
+    const n = hs.length || Object.keys(HOUSE_NAMES).length;
+    const total = hs.reduce((s, h) => s + h.item_count, 0);
+    sendText(res, "text/markdown; charset=utf-8", renderLlmsTxt(n, total), 86400); return true;
   }
   if (pathname === "/llms-full.txt") {
     sendText(res, "text/markdown; charset=utf-8", renderLlmsFullTxt(), 86400); return true;
+  }
+  if (pathname === "/api") {
+    sendHtml(res, 200, renderApiPage(), 3600); return true;
+  }
+  if (pathname === "/mcp") {
+    sendHtml(res, 200, renderMcpPage(), 3600); return true;
   }
   if (pathname === "/sitemap.xsl") {
     sendText(res, "text/xsl; charset=utf-8", SITEMAP_XSL, 86400); return true;
@@ -1764,7 +2034,7 @@ export async function handleSeoPage(pathname: string, res: ServerResponse): Prom
   const parts = pathname.split("/").filter(Boolean).map((p) => decodeURIComponent(p));
 
   if (parts[0] === "guide" && parts[1] === "vad-ar-natauktioner" && parts.length === 2) {
-    sendHtml(res, 200, renderGuide(), 3600); return true;
+    sendHtml(res, 200, await renderGuide(), 3600); return true;
   }
   if (parts[0] === "guide" && parts.length === 1) {
     sendHtml(res, 200, renderGuideIndex(), 3600); return true;

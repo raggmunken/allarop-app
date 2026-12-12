@@ -1547,6 +1547,125 @@ export async function priceLookup(
   return { stats, rows: list.rows, series: ser.rows.map((r) => ({ t: r.t, v: Number(r.v) })) };
 }
 
+/* ---- Item detail + sold listings (MCP / API) ---- */
+
+export interface ItemDetail {
+  item: Record<string, unknown>;
+  media: { kind: string; url: string; sort: number }[];
+  bids: {
+    external_id: string;
+    value: string;
+    type: string | null;
+    bidder_name: string | null;
+    created_at: string | null;
+  }[];
+}
+
+/** Ett objekt med media + budhistorik (råpayload utesluten). */
+export async function getItemDetail(
+  house: string,
+  externalId: string,
+): Promise<ItemDetail | null> {
+  const [item, media, bids] = await Promise.all([
+    pool.query(`SELECT * FROM items WHERE house=$1 AND external_id=$2`, [house, externalId]),
+    pool.query<{ kind: string; url: string; sort: number }>(
+      `SELECT kind, url, sort FROM media
+       WHERE house=$1 AND owner_type='item' AND owner_external_id=$2 ORDER BY sort`,
+      [house, externalId],
+    ),
+    pool.query<{ external_id: string; value: string; type: string | null; bidder_name: string | null; created_at: string | null }>(
+      `SELECT external_id, value, type, bidder_name, created_at::text AS created_at
+       FROM bids WHERE house=$1 AND item_external_id=$2 ORDER BY value DESC LIMIT 100`,
+      [house, externalId],
+    ),
+  ]);
+  const row = item.rows[0] as Record<string, unknown> | undefined;
+  if (!row) return null;
+  delete row.raw; // aldrig dumpa råpayload utåt
+  return {
+    item: row,
+    media: media.rows,
+    bids: bids.rows.map((b) => ({
+      external_id: b.external_id,
+      value: b.value,
+      type: b.type,
+      bidder_name: b.bidder_name,
+      created_at: b.created_at,
+    })),
+  };
+}
+
+export interface SoldOpts {
+  limit?: number;
+  offset?: number;
+  house?: string;
+  /** Delsträng-matcher mot titel (och kategori om given). */
+  q?: string;
+  category?: string;
+  priceMin?: number;
+  priceMax?: number;
+  /** Bara objekt som slutit under de senaste N månaderna (0 = alla). */
+  months?: number;
+}
+
+export interface SoldRow {
+  house: string;
+  item_external_id: string;
+  item_title: string;
+  category: string | null;
+  final_bid: number;
+  final_total: number | null;
+  ended_at: string | null;
+  image: string | null;
+  source_url: string | null;
+}
+
+/** Sålda objekt (slutpris inkl. avgifter+moms i final_total) - för MCP/analys. */
+export async function listSold(opts: SoldOpts = {}): Promise<{ rows: SoldRow[]; total: number }> {
+  const { limit = 50, offset = 0, house, q, category, priceMin, priceMax, months = 0 } = opts;
+  const conds: string[] = [
+    `ph.sold`,
+    `ph.final_bid > 0`,
+    `(ph.ended_at IS NULL OR ph.ended_at <= now())`,
+  ];
+  const params: unknown[] = [];
+  if (house) { params.push(house); conds.push(`ph.house = $${params.length}`); }
+  if (category) { params.push(category); conds.push(`ph.category = $${params.length}`); }
+  if (q) {
+    const words = q.toLowerCase().split(/\s+/).filter((w) => w.length >= 2)
+      .map((w) => w.replace(/[.*+?^${}()|[\]\\%_]/g, "\\$&"));
+    if (words.length > 0) {
+      const base = params.length;
+      const like = words.map((_, i) => `ph.item_title ILIKE '%' || $${base + i + 1} || '%'`).join(" AND ");
+      params.push(...words);
+      conds.push(like);
+    }
+  }
+  if (priceMin != null) { params.push(priceMin); conds.push(`COALESCE(ph.final_total, ph.final_bid) >= $${params.length}`); }
+  if (priceMax != null) { params.push(priceMax); conds.push(`COALESCE(ph.final_total, ph.final_bid) <= $${params.length}`); }
+  if (months > 0) { params.push(String(months)); conds.push(`ph.ended_at >= now() - ($${params.length} || ' months')::interval`); }
+  const from = `FROM price_history ph
+       LEFT JOIN items i ON i.house=ph.house AND i.external_id=ph.item_external_id
+       WHERE ${conds.join(" AND ")}`;
+  const [cnt, list] = await Promise.all([
+    pool.query<{ n: string }>(`SELECT count(*)::int AS n ${from}`, params),
+    pool.query<SoldRow>(
+      `SELECT ph.house, ph.item_external_id, ph.item_title, ph.category,
+              ph.final_bid, ph.final_total, ph.ended_at::text AS ended_at,
+              (SELECT m.url FROM media m
+               WHERE m.house=ph.house AND m.owner_type='item'
+                 AND m.owner_external_id=ph.item_external_id AND m.kind='image'
+               ORDER BY m.sort LIMIT 1) AS image,
+              i.source_url
+       ${from}
+       ORDER BY ph.ended_at DESC NULLS LAST
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, limit, offset],
+    ),
+  ]);
+  return { rows: list.rows, total: Number(cnt.rows[0]?.n ?? 0) };
+}
+
 /* ---- Job-cursor (återupptagbar backfill) ---- */
 
 export interface JobState {
