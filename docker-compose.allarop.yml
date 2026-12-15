@@ -153,7 +153,7 @@ services:
   classify-ended:
     extends:
       service: scheduler
-    entrypoint: ["sh", "-c", "while true; do if npx tsx scripts/wait-active.ts; then npx tsx scripts/classify-ended.ts; fi; sleep 300; done"]
+    entrypoint: ["sh", "-c", "while true; do npx tsx scripts/classify-cascade.ts; sleep 300; done"]
     command: []
     volumes:
       - allarop-images:/app/data/images
