@@ -37,10 +37,10 @@ function pick(text: string): Vote {
   return { key: m && VALID.has(m[1]!) ? m[1]! : null, n: null, attrs: null };
 }
 
-async function chat(url: string, headers: Record<string, string>, body: object): Promise<{ text: string; cost: number } | null> {
-  for (let a = 0; a < 4; a++) {
+async function chat(url: string, headers: Record<string, string>, body: object, timeoutMs = 60_000, tries = 3): Promise<{ text: string; cost: number } | null> {
+  for (let a = 0; a < tries; a++) {
     try {
-      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(90_000) });
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
       if (r.status === 429) { await new Promise((s) => setTimeout(s, 3000 * (a + 1))); continue; }
       if (!r.ok) return null;
       const j = (await r.json()) as { choices?: { message?: { content?: string } }[]; usage?: { cost?: number } };
@@ -59,7 +59,9 @@ async function ensureTable(): Promise<void> {
 async function one(row: Row): Promise<void> {
   stats.seen++;
   if (!row.image) { stats.missing++; return; }
+  const t0 = Date.now();
   const url = await toVisionDataUrl(row.image);
+  if (process.env.CONS_DEBUG) log(`bild ${row.house}/${row.external_id} ${Date.now() - t0} ms`);
   if (!url.startsWith("data:")) { stats.missing++; return; }
   const hk = houseCategoryKey(row.house, row.raw);
   const desc = (hk.raw && hk.key ? `[husets egen kategori: ${hk.raw}] ` : "") + (row.description ?? "");
@@ -73,10 +75,11 @@ async function one(row: Row): Promise<void> {
   // Steg 1: de tre hostade samtidigt. Steg 2: Qwen4 (lokal, långsam) bara om de tre inte är enhälliga.
   const [nemo, gemma, luna] = await Promise.all([
     chat("https://integrate.api.nvidia.com/v1/chat/completions", { Authorization: `Bearer ${process.env.NVIDIA_API_KEY}` },
-      { model: NEMO, messages, max_tokens: 400, temperature: 0, chat_template_kwargs: { enable_thinking: false } }),
+      { model: NEMO, messages, max_tokens: 400, temperature: 0, chat_template_kwargs: { enable_thinking: false } }, 25_000, 1),
     chat("https://openrouter.ai/api/v1/chat/completions", orHeaders, orBody(GEMMA)),
     chat("https://openrouter.ai/api/v1/chat/completions", orHeaders, orBody(LUNA)),
   ]);
+  if (process.env.CONS_DEBUG) log(`hostade klara ${Date.now() - t0} ms nemo=${!!nemo} gemma=${!!gemma} luna=${!!luna}`);
   const hosted = [nemo, gemma, luna].map((x) => (x ? pick(x.text) : { key: null, n: null, attrs: null }));
   const allSame = hosted.every((v) => v.key && v.key === hosted[0]!.key);
   const QWEN_WAIT_MS = Number(process.env.CONS_QWEN_WAIT_MS ?? 120_000);
