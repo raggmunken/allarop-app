@@ -23,8 +23,8 @@ const DRY = process.env.CONS_DRY === "1";
 const WORKERS = Number(process.env.CONS_WORKERS ?? 2);
 const VALID = validKeys();
 const log = (m: string) => console.log(`[${new Date().toISOString()}] ${m}`);
-const MAX_USD = Number(process.env.CONS_MAX_USD ?? 0.15); // hård spärr: OpenRouter-saldot är litet
-const stats = { seen: 0, approved: 0, majority: 0, disputed: 0, missing: 0, skipped: 0, costUsd: 0 };
+const MAX_USD = Number(process.env.CONS_MAX_USD ?? 3); // hård spärr: OpenRouter-saldot är litet
+const stats = { seen: 0, approved: 0, majority: 0, disputed: 0, missing: 0, skipped: 0, hostedOnly: 0, costUsd: 0 };
 let consecutiveFail = 0;
 
 interface Row { house: string; external_id: string; title: string; description: string | null; raw: Record<string, unknown> | null; category: string | null; image: string | null }
@@ -70,16 +70,20 @@ async function one(row: Row): Promise<void> {
   const messages = [{ role: "user", content }];
   const orHeaders = { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}` };
   const orBody = (model: string) => ({ model, messages, max_tokens: 400, temperature: 0, provider: { data_collection: "deny" }, reasoning: { enabled: false } });
-  const [nemo, gemma, luna, qwen] = await Promise.all([
+  // Steg 1: de tre hostade samtidigt. Steg 2: Qwen4 (lokal, långsam) bara om de tre inte är enhälliga.
+  const [nemo, gemma, luna] = await Promise.all([
     chat("https://integrate.api.nvidia.com/v1/chat/completions", { Authorization: `Bearer ${process.env.NVIDIA_API_KEY}` },
       { model: NEMO, messages, max_tokens: 400, temperature: 0, chat_template_kwargs: { enable_thinking: false } }),
     chat("https://openrouter.ai/api/v1/chat/completions", orHeaders, orBody(GEMMA)),
     chat("https://openrouter.ai/api/v1/chat/completions", orHeaders, orBody(LUNA)),
-    callLocalLlm(content).then((t) => (t ? { text: t, cost: 0 } : null)),
   ]);
+  const hosted = [nemo, gemma, luna].map((x) => (x ? pick(x.text) : { key: null, n: null, attrs: null }));
+  const allSame = hosted.every((v) => v.key && v.key === hosted[0]!.key);
+  const qwen = allSame ? null : await callLocalLlm(content).then((t) => (t ? { text: t, cost: 0 } : null));
+  if (allSame) stats.hostedOnly++;
   stats.costUsd += (gemma?.cost ?? 0) + (luna?.cost ?? 0);
   // Färre än 3 svar → kan inte nå 3-av-4: spara INGET (annars räknas objektet som avgjort) och avbryt vid upprepade fel.
-  const answered = [nemo, gemma, luna, qwen].filter(Boolean).length;
+  const answered = [nemo, gemma, luna, qwen].filter(Boolean).length + (allSame ? 1 : 0);
   if (answered < 3) { stats.skipped++; if (++consecutiveFail >= 6) throw new Error("ABORT: för många modellfel (saldo/nyckel/nät?)"); return; }
   consecutiveFail = 0;
   const votes = { nemotron: nemo ? pick(nemo.text) : { key: null, n: null, attrs: null }, gemma4: gemma ? pick(gemma.text) : { key: null, n: null, attrs: null }, luna: luna ? pick(luna.text) : { key: null, n: null, attrs: null }, qwen4: qwen ? pick(qwen.text) : { key: null, n: null, attrs: null } };
@@ -90,7 +94,7 @@ async function one(row: Row): Promise<void> {
   stats[status]++;
   if (DRY) { log(`DRY ${status} ${row.house}/${row.external_id} ${JSON.stringify(keys)}`); return; }
   if (status === "approved") {
-    const q = votes.qwen4.key === top![0] ? votes.qwen4 : { n: null, attrs: null };
+    const q = [votes.qwen4, votes.luna, votes.gemma4, votes.nemotron].find((v) => v.key === top![0] && v.attrs) ?? { n: null, attrs: null };
     await pool.query(
       `UPDATE items SET category=$1, category_conf='llm', category_conflict=false, cat_model='consensus4',
               lot_count=COALESCE($4, lot_count),
