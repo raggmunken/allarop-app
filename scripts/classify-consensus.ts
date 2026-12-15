@@ -20,6 +20,8 @@ const GEMMA = process.env.CONS_GEMMA_MODEL ?? "google/gemma-4-26b-a4b-it";
 const GEMMA_FREE = process.env.CONS_GEMMA_FREE_MODEL ?? "google/gemma-4-26b-a4b-it:free";
 const LUNA = process.env.CONS_LUNA_MODEL ?? "openai/gpt-6-luna";
 const MUSE = process.env.CONS_MUSE_MODEL ?? "meta/muse-ember-1.1:free";
+const NOVA = process.env.CONS_NOVA_MODEL ?? "amazon/nova-2-lite-v1";
+const GLM = process.env.CONS_GLM_MODEL ?? "z-ai/glm-5.3-flash";
 const HAIKU = process.env.CONS_HAIKU_MODEL ?? "anthropic/claude-haiku-5.5";
 const LIMIT = Number(process.env.CONS_LIMIT ?? 0);
 const DRY = process.env.CONS_DRY === "1";
@@ -27,7 +29,7 @@ const WORKERS = Number(process.env.CONS_WORKERS ?? 2);
 const VALID = validKeys();
 const log = (m: string) => console.log(`[${new Date().toISOString()}] ${m}`);
 const MAX_USD = Number(process.env.CONS_MAX_USD ?? 3); // hård spärr: OpenRouter-saldot är litet
-const stats = { seen: 0, approved: 0, majority: 0, disputed: 0, missing: 0, skipped: 0, freeOnly: 0, haiku: 0, costUsd: 0 };
+const stats = { seen: 0, approved: 0, majority: 0, disputed: 0, missing: 0, skipped: 0, freeOnly: 0, haiku: 0, extra: 0, costUsd: 0 };
 let consecutiveFail = 0;
 
 interface Row { house: string; external_id: string; title: string; description: string | null; raw: Record<string, unknown> | null; category: string | null; image: string | null }
@@ -78,7 +80,7 @@ async function one(row: Row): Promise<void> {
   // Prioritet (owner 2026-12-15): 1) GRATIS (Muse/Meta, Gemma/Google :free, Nemotron/NVIDIA), 2) betald OpenRouter (gpt-6-luna,
   // Gemma betald om gratisvarianten uteblev) + lokala Qwen4, 3) Claude (Haiku 5.5) som sista domare. Ett lag per tillverkare.
   const none = { key: null, n: null, attrs: null } as Vote;
-  const votes: Record<string, Vote> = { nemotron: none, gemma4: none, muse: none, luna: none, qwen4: none, haiku: none };
+  const votes: Record<string, Vote> = { nemotron: none, gemma4: none, muse: none, luna: none, qwen4: none, haiku: none, nova: none, glm: none };
   const OR = "https://openrouter.ai/api/v1/chat/completions";
   const orMuse = { model: MUSE, messages, max_tokens: 3000, temperature: 0, provider: { data_collection: "deny" }, reasoning: { enabled: true, effort: "low" } };
   const [nemo, gemmaF, muse] = await Promise.all([
@@ -121,6 +123,14 @@ async function one(row: Row): Promise<void> {
       // Steg 3: Claude (Haiku 5.5) som sista domare.
       const haiku = await chat(OR, orHeaders, orBody(HAIKU));
       if (haiku) { votes.haiku = pick(haiku.text); stats.costUsd += haiku.cost; stats.haiku++; }
+    }
+    // Steg 4: fortfarande ingen konsensus -> fler tillverkare (Amazon Nova, Z.ai GLM) tills strikt flest med >=3 röster.
+    if (!tally().ok) {
+      const extra = (model: string) => chat(OR, orHeaders, { model, messages, max_tokens: 3000, temperature: 0, provider: { data_collection: "deny" }, reasoning: { enabled: true, effort: "low" } }, 60_000, 1);
+      const [nova, glm] = await Promise.all([extra(NOVA), extra(GLM)]);
+      if (nova) { votes.nova = pick(nova.text); stats.costUsd += nova.cost; }
+      if (glm) { votes.glm = pick(glm.text); stats.costUsd += glm.cost; }
+      stats.extra++;
     }
   }
   const t = tally();

@@ -699,7 +699,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return;
     }
     const e = (x: unknown) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-    const MODELS: [string, string][] = [["nemotron", "Nemotron (NVIDIA)"], ["gemma4", "Gemma 4 (Google)"], ["luna", "gpt-6-luna (OpenAI)"], ["muse", "Muse (Meta, gratis)"], ["qwen4", "Qwen4 (Alibaba)"], ["haiku", "Haiku 5.5 (domare)"], ["sonnet", "Sonnet 5.5"]];
+    const MODELS: [string, string][] = [["nemotron", "Nemotron (NVIDIA)"], ["gemma4", "Gemma 4 (Google)"], ["luna", "gpt-6-luna (OpenAI)"], ["muse", "Muse (Meta, gratis)"], ["qwen4", "Qwen4 (Alibaba)"], ["haiku", "Haiku 5.5 (domare)"], ["nova", "Nova 2 Lite (Amazon)"], ["glm", "GLM-5.3 (Z.ai)"], ["sonnet", "Sonnet 5.5"]];
     const body = rows.map((r) => {
       const v = r.votes as Record<string, { key?: string | null } | string | null>;
       const win = r.status === "approved" ? r.category : null;
@@ -710,7 +710,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         return `<td class="${key == null ? "na" : win && key === win ? "ok" : win ? "diff" : ""}">${e(key ?? "inget svar")}</td>`;
       }).join("");
       const prev = typeof v.previous === "string" ? v.previous : null;
-      const result = r.status === "approved" ? `<b>${e(r.category)}</b>${prev && prev !== r.category ? `<br><small>var: ${e(prev)}</small>` : ""}` : `<i>ej godkänd</i><br><small>kategori kvar: ${e((v.current as string) ?? r.category)}</small>`;
+      const result = r.status === "approved" ? `<b>${e(r.category)}</b>${prev && prev !== r.category ? `<br><small>var: ${e(prev)}</small>` : ""}` : `<i>ingen konsensus</i><br><small>manuell granskning · kategori kvar: ${e((v.current as string) ?? r.category)}</small>`;
       return `<tr><td>${r.image ? `<img src="${e(r.image)}" loading="lazy" referrerpolicy="no-referrer" width="64" height="64">` : ""}</td><td>${e(r.title)}<br><small>${e(r.house)} · ${e(new Date(r.created_at).toISOString().slice(0, 16).replace("T", " "))}</small></td>${cells}<td class="st-${e(r.status)}">${e(r.status)}</td><td>${result}</td></tr>`;
     }).join("");
     const nav = ["", "approved", "majority", "disputed"].map((s) => `<a href="/verifiering${s ? `?status=${s}` : ""}">${s || "alla"}</a>`).join(" · ");

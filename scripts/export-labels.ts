@@ -10,7 +10,7 @@ const { rows } = await pool.query(`
    ORDER BY v.house, v.external_id`);
 for (const r of rows) {
   const v = r.votes as Record<string, { key?: string | null }>;
-  const votes = Object.fromEntries(Object.entries(v).filter(([k]) => ["nemotron", "gemma4", "luna", "muse", "qwen4", "haiku", "sonnet"].includes(k)).map(([k, x]) => [k, x?.key ?? null]));
+  const votes = Object.fromEntries(Object.entries(v).filter(([k]) => ["nemotron", "gemma4", "luna", "muse", "qwen4", "haiku", "nova", "glm", "sonnet"].includes(k)).map(([k, x]) => [k, x?.key ?? null]));
   process.stdout.write(JSON.stringify({
     house: r.house, external_id: r.external_id, title: r.title, description: r.description, image_url: r.image_url,
     label: r.status === "approved" ? r.category : null,   // facit endast när godkänt
