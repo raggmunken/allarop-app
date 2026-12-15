@@ -1,9 +1,10 @@
 /**
- * Konsensus-klassning (owner 2026-12-15): samma objekt (bild + text + husets egen kategori) bedöms av TRE
- * oberoende modeller från olika tillverkare: Nemotron (NVIDIA, gratis), Gemma 4 (Google, OpenRouter, betalt,
- * data_collection=deny) och Qwen4 (Alibaba, lokalt). ENHÄLLIGT svar = godkänt (kategori skrivs, conf 'llm',
- * cat_model='consensus3'; antal/attribut tas från Qwen4). Annars RÖRS KATEGORIN INTE: rösterna sparas i
- * category_votes (status 'majority' | 'disputed') för granskning (människa / rapportknappen).
+ * Konsensus-klassning (owner 2026-12-15): samma objekt (bild + text + husets egen kategori) skickas SAMTIDIGT till
+ * FYRA oberoende modeller från olika tillverkare: Nemotron (NVIDIA, gratis), Gemma 4 (Google) och gpt-6-luna (OpenAI)
+ * via OpenRouter (betalt, data_collection=deny) samt Qwen4 (Alibaba, lokalt). >=3 AV 4 med samma nyckel = godkänt
+ * (kategori skrivs, conf 'llm', cat_model='consensus4'; antal/attribut från Qwen4 om Qwen4 är bland de samstämmiga,
+ * annars bara kategori). Annars RÖRS KATEGORIN INTE: rösterna sparas i category_votes ('majority' = 2 röster, 'disputed')
+ * för granskning. Godkända sparas också i category_votes (status 'approved') med gammal kategori (spårbarhet).
  *
  *   CONS_LIMIT=N  stanna efter N objekt     CONS_DRY=1  skriv inget (röster loggas ändå i tabellen? nej: ingenting)
  *   CONS_WORKERS=2  parallella objekt        CONS_GEMMA_MODEL (default google/gemma-4-26b-a4b-it)
@@ -16,12 +17,15 @@ import { houseCategoryKey } from "../src/categories/houseCategory.ts";
 
 const NEMO = process.env.CONS_NEMO_MODEL ?? "nvidia/nemotron-3.5-super-vl-120b-a12b";
 const GEMMA = process.env.CONS_GEMMA_MODEL ?? "google/gemma-4-26b-a4b-it";
+const LUNA = process.env.CONS_LUNA_MODEL ?? "openai/gpt-6-luna";
 const LIMIT = Number(process.env.CONS_LIMIT ?? 0);
 const DRY = process.env.CONS_DRY === "1";
 const WORKERS = Number(process.env.CONS_WORKERS ?? 2);
 const VALID = validKeys();
 const log = (m: string) => console.log(`[${new Date().toISOString()}] ${m}`);
-const stats = { seen: 0, unanimous: 0, majority: 0, disputed: 0, missing: 0, costUsd: 0 };
+const MAX_USD = Number(process.env.CONS_MAX_USD ?? 0.15); // hård spärr: OpenRouter-saldot är litet
+const stats = { seen: 0, approved: 0, majority: 0, disputed: 0, missing: 0, skipped: 0, costUsd: 0 };
+let consecutiveFail = 0;
 
 interface Row { house: string; external_id: string; title: string; description: string | null; raw: Record<string, unknown> | null; category: string | null; image: string | null }
 interface Vote { key: string | null; n: number | null; attrs: unknown }
@@ -64,29 +68,39 @@ async function one(row: Row): Promise<void> {
     { type: "image_url", image_url: { url } },
   ];
   const messages = [{ role: "user", content }];
-  const [nemo, gemma, qwen] = await Promise.all([
+  const orHeaders = { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}` };
+  const orBody = (model: string) => ({ model, messages, max_tokens: 400, temperature: 0, provider: { data_collection: "deny" }, reasoning: { enabled: false } });
+  const [nemo, gemma, luna, qwen] = await Promise.all([
     chat("https://integrate.api.nvidia.com/v1/chat/completions", { Authorization: `Bearer ${process.env.NVIDIA_API_KEY}` },
       { model: NEMO, messages, max_tokens: 400, temperature: 0, chat_template_kwargs: { enable_thinking: false } }),
-    chat("https://openrouter.ai/api/v1/chat/completions", { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}` },
-      { model: GEMMA, messages, max_tokens: 400, temperature: 0, provider: { data_collection: "deny" }, reasoning: { enabled: false } }),
+    chat("https://openrouter.ai/api/v1/chat/completions", orHeaders, orBody(GEMMA)),
+    chat("https://openrouter.ai/api/v1/chat/completions", orHeaders, orBody(LUNA)),
     callLocalLlm(content).then((t) => (t ? { text: t, cost: 0 } : null)),
   ]);
-  stats.costUsd += gemma?.cost ?? 0;
-  const votes = { nemotron: nemo ? pick(nemo.text) : { key: null, n: null, attrs: null }, gemma4: gemma ? pick(gemma.text) : { key: null, n: null, attrs: null }, qwen4: qwen ? pick(qwen.text) : { key: null, n: null, attrs: null } };
-  const keys = [votes.nemotron.key, votes.gemma4.key, votes.qwen4.key];
+  stats.costUsd += (gemma?.cost ?? 0) + (luna?.cost ?? 0);
+  // Färre än 3 svar → kan inte nå 3-av-4: spara INGET (annars räknas objektet som avgjort) och avbryt vid upprepade fel.
+  const answered = [nemo, gemma, luna, qwen].filter(Boolean).length;
+  if (answered < 3) { stats.skipped++; if (++consecutiveFail >= 6) throw new Error("ABORT: för många modellfel (saldo/nyckel/nät?)"); return; }
+  consecutiveFail = 0;
+  const votes = { nemotron: nemo ? pick(nemo.text) : { key: null, n: null, attrs: null }, gemma4: gemma ? pick(gemma.text) : { key: null, n: null, attrs: null }, luna: luna ? pick(luna.text) : { key: null, n: null, attrs: null }, qwen4: qwen ? pick(qwen.text) : { key: null, n: null, attrs: null } };
+  const keys = [votes.nemotron.key, votes.gemma4.key, votes.luna.key, votes.qwen4.key];
   const valid = keys.filter((k): k is string => !!k);
   const top = valid.length ? [...new Set(valid)].map((k) => [k, valid.filter((x) => x === k).length] as const).sort((a, b) => b[1] - a[1])[0]! : null;
-  const status = top && top[1] === 3 ? "unanimous" : top && top[1] === 2 ? "majority" : "disputed";
+  const status = top && top[1] >= 3 ? "approved" : top && top[1] === 2 ? "majority" : "disputed";
   stats[status]++;
   if (DRY) { log(`DRY ${status} ${row.house}/${row.external_id} ${JSON.stringify(keys)}`); return; }
-  if (status === "unanimous") {
-    const q = votes.qwen4;
+  if (status === "approved") {
+    const q = votes.qwen4.key === top![0] ? votes.qwen4 : { n: null, attrs: null };
     await pool.query(
-      `UPDATE items SET category=$1, category_conf='llm', category_conflict=false, cat_model='consensus3',
+      `UPDATE items SET category=$1, category_conf='llm', category_conflict=false, cat_model='consensus4',
               lot_count=COALESCE($4, lot_count),
               attrs=CASE WHEN $5::jsonb IS NOT NULL THEN COALESCE(items.attrs,'{}'::jsonb) || $5::jsonb ELSE items.attrs END
         WHERE house=$2 AND external_id=$3 AND category_conf IS DISTINCT FROM 'human'`,
       [top![0], row.house, row.external_id, q.n, q.attrs ? JSON.stringify(q.attrs) : null]);
+    await pool.query(
+      `INSERT INTO category_votes (house, external_id, votes, status) VALUES ($1,$2,$3::jsonb,'approved')
+       ON CONFLICT (house, external_id) DO UPDATE SET votes=EXCLUDED.votes, status='approved', created_at=now()`,
+      [row.house, row.external_id, JSON.stringify({ ...votes, previous: row.category, approved: top![0] })]);
   } else {
     await pool.query(
       `INSERT INTO category_votes (house, external_id, votes, status) VALUES ($1,$2,$3::jsonb,$4)
@@ -117,10 +131,11 @@ async function main(): Promise<void> {
   await ensureTable();
   let done = 0;
   for (;;) {
+    if (stats.costUsd >= MAX_USD) { log(`kostnadsspärr ${MAX_USD} USD nådd - stannar`); break; }
     const rows = await candidates(Math.min(20, LIMIT > 0 ? LIMIT - done : 20));
     if (rows.length === 0) break;
     const idx = { i: 0 };
-    await Promise.all(Array.from({ length: WORKERS }, async () => { for (;;) { const r = rows[idx.i++]; if (!r) return; await one(r).catch((e) => log(`fel: ${String(e).slice(0, 100)}`)); } }));
+    await Promise.all(Array.from({ length: WORKERS }, async () => { for (;;) { const r = rows[idx.i++]; if (!r) return; await one(r).catch((e) => { log(`fel: ${String(e).slice(0, 100)}`); if (String(e).startsWith("Error: ABORT")) { console.error(String(e)); process.exit(3); } }); } }));
     done += rows.length;
     log(`konsensus: ${JSON.stringify(stats)}`);
     if (LIMIT > 0 && done >= LIMIT) break;
