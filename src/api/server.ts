@@ -676,6 +676,47 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   // /status - driftstatus: EMBEDDING-progress (semantisk sök + bild-retention) med antal,
   // takt (/s senaste 60s) och ETA, PLUS husstatus per auktionshus (färskhet + täckning).
   // Live-uppdaterande HTML; ?json=1 för rådata. Admin-gatad (exponerar intern drift).
+  // Verifiering (admin): senaste konsensus-klassade objekt, vad varje modell svarade och utfallet.
+  if (url.pathname === "/verifiering") {
+    if (!isAdmin(req)) {
+      res.writeHead(401, { "content-type": "text/html; charset=utf-8", ...SECURITY_HEADERS });
+      res.end('<!doctype html><meta charset="utf-8"><p style="font:16px system-ui;margin:2em">Logga in som admin på <a href="/admin">/admin</a> och ladda om sidan.</p>');
+      return;
+    }
+    const st = url.searchParams.get("status");
+    const lim = Math.min(Math.max(Number(url.searchParams.get("limit")) || 100, 1), 500);
+    const { rows } = await pool.query(
+      `SELECT v.house, v.external_id, v.status, v.votes, v.created_at, i.title, i.category, i.cat_model,
+              (SELECT m.url FROM media m WHERE m.house=i.house AND m.owner_type='item' AND m.owner_external_id=i.external_id
+                 AND m.kind='image' ORDER BY m.sort NULLS LAST LIMIT 1) AS image
+         FROM category_votes v JOIN items i ON i.house=v.house AND i.external_id=v.external_id
+        WHERE ($1::text IS NULL OR v.status=$1) ORDER BY v.created_at DESC LIMIT $2`, [st && /^[a-z]+$/.test(st) ? st : null, lim]);
+    const counts = (await pool.query(`SELECT status, count(*)::int AS n FROM category_votes GROUP BY 1 ORDER BY 1`)).rows;
+    if (url.searchParams.get("format") === "json") {
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+      res.end(JSON.stringify({ counts, items: rows }));
+      return;
+    }
+    const e = (x: unknown) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+    const MODELS: [string, string][] = [["nemotron", "Nemotron (NVIDIA)"], ["gemma4", "Gemma 4 (Google)"], ["luna", "gpt-6-luna (OpenAI)"], ["qwen4", "Qwen4 (Alibaba)"], ["sonnet", "Sonnet 5.5"]];
+    const body = rows.map((r) => {
+      const v = r.votes as Record<string, { key?: string | null } | string | null>;
+      const win = r.status === "approved" ? r.category : null;
+      const cells = MODELS.map(([k]) => {
+        const x = v[k] as { key?: string | null } | undefined;
+        if (!x) return '<td class="na">–</td>';
+        const key = x.key ?? null;
+        return `<td class="${key == null ? "na" : win && key === win ? "ok" : win ? "diff" : ""}">${e(key ?? "inget svar")}</td>`;
+      }).join("");
+      const prev = typeof v.previous === "string" ? v.previous : null;
+      const result = r.status === "approved" ? `<b>${e(r.category)}</b>${prev && prev !== r.category ? `<br><small>var: ${e(prev)}</small>` : ""}` : `<i>ej godkänd</i><br><small>kategori kvar: ${e((v.current as string) ?? r.category)}</small>`;
+      return `<tr><td>${r.image ? `<img src="${e(r.image)}" loading="lazy" referrerpolicy="no-referrer" width="64" height="64">` : ""}</td><td>${e(r.title)}<br><small>${e(r.house)} · ${e(new Date(r.created_at).toISOString().slice(0, 16).replace("T", " "))}</small></td>${cells}<td class="st-${e(r.status)}">${e(r.status)}</td><td>${result}</td></tr>`;
+    }).join("");
+    const nav = ["", "approved", "majority", "disputed"].map((s) => `<a href="/verifiering${s ? `?status=${s}` : ""}">${s || "alla"}</a>`).join(" · ");
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex, nofollow", ...SECURITY_HEADERS });
+    res.end(`<!doctype html><html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Verifiering</title><style>body{font:14px system-ui;margin:1em}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:4px 6px;vertical-align:top;text-align:left}img{object-fit:cover;border-radius:4px}small{color:#666}.ok{background:#e3f6e3}.diff{background:#fde6e6}.na{color:#999}.st-approved{color:#1a7f37}.st-majority{color:#b26a00}.st-disputed{color:#c62828}</style><h1>Verifiering</h1><p>${counts.map((c) => `${e(c.status)}: <b>${c.n}</b>`).join(" · ")}</p><p>${nav}</p><table><tr><th></th><th>Objekt</th>${MODELS.map(([, n]) => `<th>${e(n)}</th>`).join("")}<th>Status</th><th>Resultat</th></tr>${body}</table></html>`);
+    return;
+  }
   if (url.pathname === "/status") {
     if (!requireAdmin(req, res)) return;
     const [emb, img, houses, phAgg, phByHouse, tJobs] = await Promise.all([
