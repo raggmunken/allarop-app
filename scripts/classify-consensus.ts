@@ -79,7 +79,13 @@ async function one(row: Row): Promise<void> {
   ]);
   const hosted = [nemo, gemma, luna].map((x) => (x ? pick(x.text) : { key: null, n: null, attrs: null }));
   const allSame = hosted.every((v) => v.key && v.key === hosted[0]!.key);
-  const qwen = allSame ? null : await callLocalLlm(content).then((t) => (t ? { text: t, cost: 0 } : null));
+  const QWEN_WAIT_MS = Number(process.env.CONS_QWEN_WAIT_MS ?? 120_000);
+  const qwen = allSame ? null : await Promise.race([
+    callLocalLlm(content).then((t) => (t ? { text: t, cost: 0 } : null)).catch(() => null),
+    new Promise<null>((r) => setTimeout(() => r(null), QWEN_WAIT_MS)),
+  ]);
+  // Qwen4 delas med schedulerns egen klassning: inget svar i tid -> spara inget, objektet tas om i nästa varv.
+  if (!allSame && !qwen) { stats.skipped++; return; }
   if (allSame) stats.hostedOnly++;
   stats.costUsd += (gemma?.cost ?? 0) + (luna?.cost ?? 0);
   // Färre än 3 svar → kan inte nå 3-av-4: spara INGET (annars räknas objektet som avgjort) och avbryt vid upprepade fel.
@@ -113,6 +119,18 @@ async function one(row: Row): Promise<void> {
   }
 }
 
+const SCOPE_SQL = process.env.CONS_SCOPE === "all"
+  ? "(i.category_conf IS DISTINCT FROM 'human' AND COALESCE(i.cat_model,'') NOT LIKE 'consensus%')"
+  : "(i.category_conf IS NULL OR i.category_conf NOT IN ('llm','human'))";
+const DAILY = Number(process.env.CONS_DAILY_USD ?? 0); // 0 = ingen dygnsgräns
+async function spentToday(): Promise<number> {
+  const { rows } = await pool.query(`SELECT value FROM settings WHERE key = 'cons_spent_' || to_char(now() AT TIME ZONE 'utc','YYYYMMDD')`);
+  return Number(rows[0]?.value ?? 0);
+}
+async function addSpent(usd: number): Promise<void> {
+  await pool.query(`INSERT INTO settings (key, value) VALUES ('cons_spent_' || to_char(now() AT TIME ZONE 'utc','YYYYMMDD'), $1::text)
+    ON CONFLICT (key) DO UPDATE SET value = (settings.value::numeric + $1::numeric)::text`, [usd]);
+}
 const attempted = new Set<string>();
 async function candidates(n: number): Promise<Row[]> {
   const { rows } = await pool.query(
@@ -120,7 +138,7 @@ async function candidates(n: number): Promise<Row[]> {
             (SELECT m.url FROM media m WHERE m.house=i.house AND m.owner_type='item' AND m.owner_external_id=i.external_id
                AND m.kind='image' ORDER BY m.sort NULLS LAST LIMIT 1) AS image
        FROM items i
-      WHERE i.status = 'active' AND i.title IS NOT NULL AND (i.category_conf IS NULL OR i.category_conf NOT IN ('llm','human'))
+      WHERE i.status = 'active' AND i.title IS NOT NULL AND ${SCOPE_SQL}
         AND i.house NOT IN (SELECT jsonb_array_elements_text(value::jsonb) FROM settings WHERE key='hidden_houses')
         AND NOT (i.house || '/' || i.external_id = ANY($2::text[]))
         AND NOT EXISTS (SELECT 1 FROM category_votes v WHERE v.house=i.house AND v.external_id=i.external_id)
@@ -133,14 +151,16 @@ async function candidates(n: number): Promise<Row[]> {
 async function main(): Promise<void> {
   for (const k of ["NVIDIA_API_KEY", "OPENROUTER_API_KEY"]) if (!process.env[k]) { console.error(`${k} saknas`); process.exit(1); }
   await ensureTable();
-  let done = 0;
+  let done = 0, lastSpent = 0;
   for (;;) {
+    if (DAILY > 0 && (await spentToday()) >= DAILY) { log(`dygnstak ${DAILY} USD nått - väntar`); break; }
     if (stats.costUsd >= MAX_USD) { log(`kostnadsspärr ${MAX_USD} USD nådd - stannar`); break; }
     const rows = await candidates(Math.min(20, LIMIT > 0 ? LIMIT - done : 20));
     if (rows.length === 0) break;
     const idx = { i: 0 };
     await Promise.all(Array.from({ length: WORKERS }, async () => { for (;;) { const r = rows[idx.i++]; if (!r) return; await one(r).catch((e) => { log(`fel: ${String(e).slice(0, 100)}`); if (String(e).startsWith("Error: ABORT")) { console.error(String(e)); process.exit(3); } }); } }));
     done += rows.length;
+    await addSpent(stats.costUsd - lastSpent); lastSpent = stats.costUsd;
     log(`konsensus: ${JSON.stringify(stats)}`);
     if (LIMIT > 0 && done >= LIMIT) break;
   }
