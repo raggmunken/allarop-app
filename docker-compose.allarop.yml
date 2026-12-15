@@ -83,6 +83,7 @@ services:
     # zombier eftersom node som PID 1 inte skördar dem).
     init: true
     environment:
+      NODE_OPTIONS: --max-old-space-size=1536
       DATABASE_URL: postgres://allarop:${POSTGRES_PASSWORD}@db:5432/allarop
       SKIP_SCHEMA_INIT: "1"   # 2026-12-10: schema körs bara av migrate
       # ── Lokala modeller på Dell (owner 2026-12-10): omvänd SSH-tunnel till 172.17.0.1 ──
@@ -144,9 +145,21 @@ services:
       migrate:
         condition: service_completed_successfully
     restart: unless-stopped
-    mem_limit: 1200m          # rymmer stealth-Chromium (Blinto m.fl.)
+    mem_limit: 2560m          # rymmer stealth-Chromium (Blinto m.fl.)
     cpus: 2.0
     cpu_shares: 256           # låg prioritet vs vibecode
+
+  # 2026-12-15: klassar utgangna auktioner med lokala Qwen4 (bild+text), overlever omstart/krasch.
+  classify-ended:
+    extends:
+      service: scheduler
+    entrypoint: ["sh", "-c", "while true; do if npx tsx scripts/wait-active.ts; then npx tsx scripts/classify-ended.ts; fi; sleep 300; done"]
+    command: []
+    volumes:
+      - allarop-images:/app/data/images
+      - ./scripts:/app/scripts:ro
+    mem_limit: 1536m
+    cpus: 1.0
 
   api:
     build: .
