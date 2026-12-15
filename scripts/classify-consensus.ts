@@ -18,13 +18,15 @@ import { houseCategoryKey } from "../src/categories/houseCategory.ts";
 const NEMO = process.env.CONS_NEMO_MODEL ?? "nvidia/nemotron-3.5-super-vl-120b-a12b";
 const GEMMA = process.env.CONS_GEMMA_MODEL ?? "google/gemma-4-26b-a4b-it";
 const LUNA = process.env.CONS_LUNA_MODEL ?? "openai/gpt-6-luna";
+const MUSE = process.env.CONS_MUSE_MODEL ?? "meta/muse-ember-1.1:free";
+const HAIKU = process.env.CONS_HAIKU_MODEL ?? "anthropic/claude-haiku-5.5";
 const LIMIT = Number(process.env.CONS_LIMIT ?? 0);
 const DRY = process.env.CONS_DRY === "1";
 const WORKERS = Number(process.env.CONS_WORKERS ?? 2);
 const VALID = validKeys();
 const log = (m: string) => console.log(`[${new Date().toISOString()}] ${m}`);
 const MAX_USD = Number(process.env.CONS_MAX_USD ?? 3); // hård spärr: OpenRouter-saldot är litet
-const stats = { seen: 0, approved: 0, majority: 0, disputed: 0, missing: 0, skipped: 0, hostedOnly: 0, costUsd: 0 };
+const stats = { seen: 0, approved: 0, majority: 0, disputed: 0, missing: 0, skipped: 0, hostedOnly: 0, haiku: 0, costUsd: 0 };
 let consecutiveFail = 0;
 
 interface Row { house: string; external_id: string; title: string; description: string | null; raw: Record<string, unknown> | null; category: string | null; image: string | null }
@@ -72,38 +74,58 @@ async function one(row: Row): Promise<void> {
   const messages = [{ role: "user", content }];
   const orHeaders = { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}` };
   const orBody = (model: string) => ({ model, messages, max_tokens: 400, temperature: 0, provider: { data_collection: "deny" }, reasoning: { enabled: false } });
-  // Steg 1: de tre hostade samtidigt. Steg 2: Qwen4 (lokal, långsam) bara om de tre inte är enhälliga.
-  const [nemo, gemma, luna] = await Promise.all([
+  // Steg 1: hostade modeller samtidigt (Gemma/Google, gpt-6-luna/OpenAI, Muse/Meta gratis; Nemotron/NVIDIA om den svarar).
+  // Steg 2: Qwen4 (lokal, långsam) bara om de inte är enhälliga. Steg 3: Haiku 5.5 (Anthropic) som domare för de som ändå ej godkänns.
+  const orMuse = { model: MUSE, messages, max_tokens: 3000, temperature: 0, provider: { data_collection: "deny" }, reasoning: { enabled: true, effort: "low" } };
+  const [nemo, gemma, luna, muse] = await Promise.all([
     chat("https://integrate.api.nvidia.com/v1/chat/completions", { Authorization: `Bearer ${process.env.NVIDIA_API_KEY}` },
-      { model: NEMO, messages, max_tokens: 400, temperature: 0, chat_template_kwargs: { enable_thinking: false } }, 25_000, 1),
+      { model: NEMO, messages, max_tokens: 400, temperature: 0, chat_template_kwargs: { enable_thinking: false } }, 8_000, 1),
     chat("https://openrouter.ai/api/v1/chat/completions", orHeaders, orBody(GEMMA)),
     chat("https://openrouter.ai/api/v1/chat/completions", orHeaders, orBody(LUNA)),
+    chat("https://openrouter.ai/api/v1/chat/completions", orHeaders, orMuse, 60_000, 2),
   ]);
-  if (process.env.CONS_DEBUG) log(`hostade klara ${Date.now() - t0} ms nemo=${!!nemo} gemma=${!!gemma} luna=${!!luna}`);
-  const hosted = [nemo, gemma, luna].map((x) => (x ? pick(x.text) : { key: null, n: null, attrs: null }));
-  const allSame = hosted.every((v) => v.key && v.key === hosted[0]!.key);
-  const QWEN_WAIT_MS = Number(process.env.CONS_QWEN_WAIT_MS ?? 120_000);
-  const qwen = allSame ? null : await Promise.race([
-    callLocalLlm(content).then((t) => (t ? { text: t, cost: 0 } : null)).catch(() => null),
-    new Promise<null>((r) => setTimeout(() => r(null), QWEN_WAIT_MS)),
-  ]);
-  // Qwen4 delas med schedulerns egen klassning: inget svar i tid -> spara inget, objektet tas om i nästa varv.
-  if (!allSame && !qwen) { stats.skipped++; return; }
+  if (process.env.CONS_DEBUG) log(`hostade klara ${Date.now() - t0} ms nemo=${!!nemo} gemma=${!!gemma} luna=${!!luna} muse=${!!muse}`);
+  const none = { key: null, n: null, attrs: null } as Vote;
+  const votes: Record<string, Vote> = {
+    nemotron: nemo ? pick(nemo.text) : none, gemma4: gemma ? pick(gemma.text) : none,
+    luna: luna ? pick(luna.text) : none, muse: muse ? pick(muse.text) : none, qwen4: none, haiku: none,
+  };
+  const tally = () => {
+    const valid = Object.values(votes).map((v) => v.key).filter((k): k is string => !!k);
+    const counts = [...new Set(valid)].map((k) => [k, valid.filter((x) => x === k).length] as const).sort((a, b) => b[1] - a[1]);
+    // Godkänt: minst 3 röster OCH strikt flest (ingen delad topp).
+    const ok = !!counts[0] && counts[0][1] >= 3 && (counts[1]?.[1] ?? 0) < counts[0][1];
+    return { counts, top: counts[0] ?? null, ok, n: valid.length };
+  };
+  const hostedKeys = [votes.nemotron.key, votes.gemma4.key, votes.luna.key, votes.muse.key].filter(Boolean);
+  const allSame = hostedKeys.length >= 3 && hostedKeys.every((k) => k === hostedKeys[0]);
   if (allSame) stats.hostedOnly++;
-  stats.costUsd += (gemma?.cost ?? 0) + (luna?.cost ?? 0);
-  // Färre än 3 svar → kan inte nå 3-av-4: spara INGET (annars räknas objektet som avgjort) och avbryt vid upprepade fel.
-  const answered = [nemo, gemma, luna, qwen].filter(Boolean).length + (allSame ? 1 : 0);
-  if (answered < 3) { stats.skipped++; if (++consecutiveFail >= 6) throw new Error("ABORT: för många modellfel (saldo/nyckel/nät?)"); return; }
+  else {
+    const QWEN_WAIT_MS = Number(process.env.CONS_QWEN_WAIT_MS ?? 120_000);
+    const qwen = await Promise.race([
+      callLocalLlm(content).then((t) => (t ? { text: t, cost: 0 } : null)).catch(() => null),
+      new Promise<null>((r) => setTimeout(() => r(null), QWEN_WAIT_MS)),
+    ]);
+    // Qwen4 delas med schedulerns klassning: inget svar i tid -> spara inget, objektet tas om i nästa varv.
+    if (!qwen) { stats.skipped++; return; }
+    votes.qwen4 = pick(qwen.text);
+    if (!tally().ok) {
+      const haiku = await chat("https://openrouter.ai/api/v1/chat/completions", orHeaders, orBody(HAIKU));
+      if (haiku) { votes.haiku = pick(haiku.text); stats.costUsd += haiku.cost; stats.haiku++; }
+    }
+  }
+  stats.costUsd += (gemma?.cost ?? 0) + (luna?.cost ?? 0) + (muse?.cost ?? 0);
+  const t = tally();
+  // Färre än 3 giltiga röster → spara INGET och avbryt vid upprepade fel.
+  if (t.n < 3) { stats.skipped++; if (++consecutiveFail >= 6) throw new Error("ABORT: för många modellfel (saldo/nyckel/nät?)"); return; }
   consecutiveFail = 0;
-  const votes = { nemotron: nemo ? pick(nemo.text) : { key: null, n: null, attrs: null }, gemma4: gemma ? pick(gemma.text) : { key: null, n: null, attrs: null }, luna: luna ? pick(luna.text) : { key: null, n: null, attrs: null }, qwen4: qwen ? pick(qwen.text) : { key: null, n: null, attrs: null } };
-  const keys = [votes.nemotron.key, votes.gemma4.key, votes.luna.key, votes.qwen4.key];
-  const valid = keys.filter((k): k is string => !!k);
-  const top = valid.length ? [...new Set(valid)].map((k) => [k, valid.filter((x) => x === k).length] as const).sort((a, b) => b[1] - a[1])[0]! : null;
-  const status = top && top[1] >= 3 ? "approved" : top && top[1] === 2 ? "majority" : "disputed";
+  const top = t.top;
+  const keys = Object.values(votes).map((v) => v.key);
+  const status = t.ok ? "approved" : top && top[1] >= 2 ? "majority" : "disputed";
   stats[status]++;
   if (DRY) { log(`DRY ${status} ${row.house}/${row.external_id} ${JSON.stringify(keys)}`); return; }
   if (status === "approved") {
-    const q = [votes.qwen4, votes.luna, votes.gemma4, votes.nemotron].find((v) => v.key === top![0] && v.attrs) ?? { n: null, attrs: null };
+    const q = [votes.qwen4, votes.luna, votes.muse, votes.gemma4, votes.haiku, votes.nemotron].find((v) => v.key === top![0] && v.attrs) ?? { n: null, attrs: null };
     await pool.query(
       `UPDATE items SET category=$1, category_conf='llm', category_conflict=false, cat_model='consensus4',
               lot_count=COALESCE($4, lot_count),

@@ -699,7 +699,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return;
     }
     const e = (x: unknown) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-    const MODELS: [string, string][] = [["nemotron", "Nemotron (NVIDIA)"], ["gemma4", "Gemma 4 (Google)"], ["luna", "gpt-6-luna (OpenAI)"], ["qwen4", "Qwen4 (Alibaba)"], ["sonnet", "Sonnet 5.5"]];
+    const MODELS: [string, string][] = [["nemotron", "Nemotron (NVIDIA)"], ["gemma4", "Gemma 4 (Google)"], ["luna", "gpt-6-luna (OpenAI)"], ["muse", "Muse (Meta, gratis)"], ["qwen4", "Qwen4 (Alibaba)"], ["haiku", "Haiku 5.5 (domare)"], ["sonnet", "Sonnet 5.5"]];
     const body = rows.map((r) => {
       const v = r.votes as Record<string, { key?: string | null } | string | null>;
       const win = r.status === "approved" ? r.category : null;
