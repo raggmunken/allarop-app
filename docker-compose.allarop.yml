@@ -168,8 +168,8 @@ services:
     environment:
       CONS_SCOPE: all
       CONS_WORKERS: "4"
-      CONS_DAILY_USD: "4"
-      CONS_MAX_USD: "4"
+      CONS_DAILY_USD: "10"
+      CONS_MAX_USD: "1000"
       CONS_DEBUG: "1"
     volumes: [allarop-images:/app/data/images, ./scripts:/app/scripts:ro]
     mem_limit: 1536m
