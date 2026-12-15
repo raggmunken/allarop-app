@@ -457,7 +457,7 @@ export interface ListOpts {
   includeEnded?: boolean;
   sort?: SortKey;
   /** Filtrera på reservationspris-status: "met"/"not_met"/"none" (eller utelämnat = alla). */
-  reserve?: "met" | "not_met" | "none";
+  reserve?: string[];
   /** Kategori: huvudnyckel ("fordon") = alla underkategorier, eller "huvud/under" exakt. */
   category?: string;
   /** Prisintervall (kr) på total/bud/utrop. */
@@ -614,7 +614,7 @@ export async function searchItems(
          AND ($3::text[] IS NULL OR i.house = ANY($3))
          AND ($4::bool OR ${ACTIVE_COND})
          AND ($5::text IS NULL OR i.seller = $5)
-         AND ($7::text IS NULL OR i.reserve_status = $7)
+         AND ($7::text[] IS NULL OR COALESCE(i.reserve_status,'unknown') = ANY($7))
          AND ${konkursCond(opts)}
        AND ${skickCond(opts)}
          ${extraFilters(10)}
@@ -625,7 +625,7 @@ export async function searchItems(
      FROM top t JOIN items i ON i.house = t.house AND i.external_id = t.external_id
      ORDER BY ${orderOuter}`,
     [
-      q, limit, houseArray(house), includeEnded, seller ?? null, offset, reserve ?? null,
+      q, limit, houseArray(house), includeEnded, seller ?? null, offset, reserve && reserve.length ? reserve : null,
       synRe, relRe, ...extraParams(opts), wordsParam, ...rawWords,
     ],
   );
@@ -695,7 +695,7 @@ export async function hybridSearch(
   const filterBlock = `($4::text[] IS NULL OR i.house = ANY($4))
        AND ($5::bool OR ${ACTIVE_COND})
        AND ($6::text IS NULL OR i.seller = $6)
-       AND ($7::text IS NULL OR i.reserve_status = $7)
+       AND ($7::text[] IS NULL OR COALESCE(i.reserve_status,'unknown') = ANY($7))
        AND ${konkursCond(opts)}
        AND ${skickCond(opts)}
        ${extraFilters(13)}`;
@@ -753,7 +753,7 @@ export async function hybridSearch(
      JOIN items i ON i.house = r.house AND i.external_id = r.external_id
      ORDER BY ${outerOrder}`,
     [
-      q, limit, offset, houseArray(house), includeEnded, seller ?? null, reserve ?? null,
+      q, limit, offset, houseArray(house), includeEnded, seller ?? null, reserve && reserve.length ? reserve : null,
       synRe, relRe, wordsParam,
       sem.map((s) => s.house), sem.map((s) => s.external_id),
       ...extraParams(opts), lexCand, ...rawWords,
@@ -771,13 +771,13 @@ export async function listActive(opts: ListOpts = {}): Promise<SearchRow[]> {
      WHERE ($2::text[] IS NULL OR i.house = ANY($2))
        AND ($3::bool OR ${ACTIVE_COND})
        AND ($4::text IS NULL OR i.seller = $4)
-       AND ($6::text IS NULL OR i.reserve_status = $6)
+       AND ($6::text[] IS NULL OR COALESCE(i.reserve_status,'unknown') = ANY($6))
        AND ${konkursCond(opts)}
        AND ${skickCond(opts)}
        ${extraFilters(7)}
      ORDER BY ${orderByClause(sort, includeEnded)}
      LIMIT $1 OFFSET $5`,
-    [limit, houseArray(house), includeEnded, seller ?? null, offset, reserve ?? null, ...extraParams(opts)],
+    [limit, houseArray(house), includeEnded, seller ?? null, offset, reserve && reserve.length ? reserve : null, ...extraParams(opts)],
   );
   return res.rows;
 }

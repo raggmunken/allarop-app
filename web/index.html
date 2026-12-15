@@ -1147,6 +1147,7 @@ header.hero h1{letter-spacing:-.6px}
 .resv.met{background:#dcfce7!important;color:#15803d!important;font-weight:700!important}
 .resv.none{background:#dbeafe!important;color:#1d4ed8!important;font-weight:700!important}
 .resv.no{background:var(--ds-surface-variant,#eef0f3)!important;color:var(--ds-variant)!important}
+.resvdd{position:relative;display:inline-block}.resvdd summary{list-style:none;cursor:pointer;font:inherit;font-size:13px;font-weight:600;color:var(--ink-2);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:8px 14px}.resvdd summary::-webkit-details-marker{display:none}.resvbox{position:absolute;z-index:30;margin-top:6px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 12px;display:grid;gap:6px;min-width:230px;box-shadow:0 6px 24px rgba(0,0,0,.12)}.resvbox label{font-size:13px;display:flex;gap:8px;align-items:center;cursor:pointer}
 select.resvfilter{display:inline-block!important;appearance:auto;border-radius:999px!important;padding:8px 14px!important;
   font-size:13px!important;font-weight:600!important;color:var(--ds-on-surface)!important;background:var(--ds-lowest)!important;
   border:1px solid var(--ds-outline-variant)!important;cursor:pointer}
@@ -1301,12 +1302,15 @@ select.resvfilter:focus-visible{outline:2px solid var(--ds-primary);outline-offs
            När det återinförs: bygg om som custom-dropdown (likt Sortera) så det matchar
            designen - native <select> går ej att styla. Elementet behålls dolt så JS-handlern
            inte bryts. -->
-      <select class="resvfilter" id="reserveFilter" title="Filtrera på reservationspris" aria-label="Reservationspris">
-        <option value="">Alla (reservpris)</option>
-        <option value="met">Reservpris uppnått</option>
-        <option value="not_met">Reservpris ej uppnått</option>
-        <option value="none">Inget reservpris</option>
-      </select>
+      <details class="resvdd" id="reserveFilter">
+        <summary id="reserveSum">Reservationspris</summary>
+        <div class="resvbox">
+          <label><input type="checkbox" value="met"> Reservpris uppnått</label>
+          <label><input type="checkbox" value="not_met"> Reservpris ej uppnått</label>
+          <label><input type="checkbox" value="none"> Inget reservpris</label>
+          <label><input type="checkbox" value="unknown"> Okänt (visas ej av huset)</label>
+        </div>
+      </details>
       <span class="count" id="count"></span>
     </div>
     </div>
@@ -3151,7 +3155,7 @@ function enterRoutePage(){
   document.getElementById("rStops").addEventListener("click",e=>{const rm=e.target.closest("[data-rm]");if(rm){syncRouteFromDOM();ROUTE.stops.splice(+rm.dataset.rm,1);persistRoute();renderRouteStops();}});
 }
 
-document.getElementById("reserveFilter").addEventListener("change",e=>{curReserve=e.target.value;load();});
+document.getElementById("reserveFilter").addEventListener("change",()=>{const v=[...document.querySelectorAll("#reserveFilter input:checked")].map(x=>x.value);curReserve=v.join(",");document.getElementById("reserveSum").textContent=v.length?"Reservationspris ("+v.length+")":"Reservationspris";load();});
 
 async function stats(){try{const r=await fetch(`${API}/houses`);const d=await r.json();const hs=d.houses||[];renderSources(hs);const total=hs.reduce((s,h)=>s+(h.item_count||0),0);if(total>0)document.getElementById("livecount").textContent=`${fmt(total)} aktiva auktioner`;if(hs.length){document.querySelectorAll("[data-count-n]").forEach(el=>el.textContent=String(hs.length));const eb=document.getElementById("eyebrowTxt");if(eb&&total>0)eb.textContent=`${fmt(total)} aktiva objekt från ${hs.length} auktionshus`;}document.getElementById("stat").textContent=hs.map(h=>houseName(h.house)).join(" · ");}catch{}}
 async function loadRates(){try{RATES=await (await fetch(`${API}/rates`)).json();}catch{}}

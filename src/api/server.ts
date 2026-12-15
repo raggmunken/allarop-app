@@ -895,11 +895,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     // uppskattat värde (annars vore listan meningslös), rankade efter störst rabatt.
     const FYND_MIN = Number(process.env.FYND_MIN_PCT ?? 15);
     const fyndMin = sort === "fynd" || url.searchParams.get("fynd") === "1" ? FYND_MIN : undefined;
-    const RESERVES = ["met", "not_met", "none"] as const;
-    const reserveParam = url.searchParams.get("reserve");
-    const reserve = RESERVES.includes(reserveParam as never)
-      ? (reserveParam as (typeof RESERVES)[number])
-      : undefined;
+    // Flerval: ?reserve=met,none (komma-separerat). "unknown" = källan visar ingen reservationsstatus.
+    const RESERVES = ["met", "not_met", "none", "unknown"];
+    const reserveList = (url.searchParams.get("reserve") ?? "").split(",").map((x) => x.trim()).filter((x) => RESERVES.includes(x));
+    const reserve = reserveList.length ? reserveList : undefined;
     const category = url.searchParams.get("category") || undefined;
     const priceMin = url.searchParams.get("pris_min") ? Number(url.searchParams.get("pris_min")) : undefined;
     const priceMax = url.searchParams.get("pris_max") ? Number(url.searchParams.get("pris_max")) : undefined;
