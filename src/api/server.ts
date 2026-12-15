@@ -536,7 +536,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const facets = await categoryFacets();
     const cats = TAXONOMY.map((m) => {
       const subs = m.subs.map((s) => ({ ...s, count: facets[`${m.key}/${s.key}`] ?? 0 }));
-      return { key: m.key, label: m.label, icon: m.icon, count: subs.reduce((a, s) => a + s.count, 0), subs };
+      // Objekt med bara huvudkategori (nyckel utan /sub) räknas in i huvudkategorin så att summan = alla aktiva.
+      return { key: m.key, label: m.label, icon: m.icon, count: subs.reduce((a, s) => a + s.count, 0) + (facets[m.key] ?? 0), subs };
     });
     return send(res, 200, { categories: cats });
   }
