@@ -105,15 +105,18 @@ async function one(row: Row): Promise<void> {
   else {
     // Steg 2: betald OpenRouter (+ lokala Qwen4 parallellt).
     const QWEN_WAIT_MS = Number(process.env.CONS_QWEN_WAIT_MS ?? 120_000);
-    const [luna, gemmaP, qwen] = await Promise.all([
+    const orReason = (model: string) => chat(OR, orHeaders, { model, messages, max_tokens: 3000, temperature: 0, provider: { data_collection: "deny" }, reasoning: { enabled: true, effort: "low" } }, 60_000, 1);
+    const [luna, gemmaP, glmP, qwen] = await Promise.all([
       chat(OR, orHeaders, orBody(LUNA)),
       votes.gemma4.key ? Promise.resolve(null) : chat(OR, orHeaders, orBody(GEMMA)),
+      orReason(GLM),
       Promise.race([
         callLocalLlm(content).then((t) => (t ? { text: t, cost: 0 } : null)).catch(() => null),
         new Promise<null>((r) => setTimeout(() => r(null), QWEN_WAIT_MS)),
       ]),
     ]);
-    stats.costUsd += (luna?.cost ?? 0) + (gemmaP?.cost ?? 0);
+    stats.costUsd += (luna?.cost ?? 0) + (gemmaP?.cost ?? 0) + (glmP?.cost ?? 0);
+    if (glmP) votes.glm = pick(glmP.text);
     if (luna) votes.luna = pick(luna.text);
     if (gemmaP) votes.gemma4 = pick(gemmaP.text);
     if (qwen) votes.qwen4 = pick(qwen.text);
@@ -127,7 +130,8 @@ async function one(row: Row): Promise<void> {
     // Steg 4: fortfarande ingen konsensus -> fler tillverkare (Amazon Nova, Z.ai GLM) tills strikt flest med >=3 röster.
     if (!tally().ok) {
       const extra = (model: string) => chat(OR, orHeaders, { model, messages, max_tokens: 3000, temperature: 0, provider: { data_collection: "deny" }, reasoning: { enabled: true, effort: "low" } }, 60_000, 1);
-      const [nova, glm] = await Promise.all([extra(NOVA), extra(GLM)]);
+      const nova = await extra(NOVA);
+      const glm = null as { text: string; cost: number } | null;
       if (nova) { votes.nova = pick(nova.text); stats.costUsd += nova.cost; }
       if (glm) { votes.glm = pick(glm.text); stats.costUsd += glm.cost; }
       stats.extra++;
@@ -158,11 +162,15 @@ async function one(row: Row): Promise<void> {
     await pool.query(
       `INSERT INTO category_votes (house, external_id, votes, status) VALUES ($1,$2,$3::jsonb,$4)
        ON CONFLICT (house, external_id) DO UPDATE SET votes=EXCLUDED.votes, status=EXCLUDED.status, created_at=now()`,
-      [row.house, row.external_id, JSON.stringify({ ...votes, current: row.category }), status]);
+      [row.house, row.external_id, JSON.stringify({ ...votes, current: row.category, ...(RERUN ? { rerun: true } : {}) }), status]);
   }
 }
 
-const SCOPE_SQL = process.env.CONS_SCOPE === "all"
+const RERUN = process.env.CONS_RERUN === "1"; // kör om redan röstade men ej godkända (majority/disputed) genom alla steg
+const VOTES_SQL = RERUN
+  ? "AND EXISTS (SELECT 1 FROM category_votes v WHERE v.house=i.house AND v.external_id=i.external_id AND v.status IN ('majority','disputed') AND NOT (v.votes ? 'rerun'))"
+  : "AND NOT EXISTS (SELECT 1 FROM category_votes v WHERE v.house=i.house AND v.external_id=i.external_id)";
+const SCOPE_SQL = RERUN ? "(i.category_conf IS DISTINCT FROM 'human')" : process.env.CONS_SCOPE === "all"
   ? "(i.category_conf IS DISTINCT FROM 'human' AND COALESCE(i.cat_model,'') NOT LIKE 'consensus%')"
   : "(i.category_conf IS NULL OR i.category_conf NOT IN ('llm','human'))";
 const DAILY = Number(process.env.CONS_DAILY_USD ?? 0); // 0 = ingen dygnsgräns
@@ -185,7 +193,7 @@ async function candidates(n: number): Promise<Row[]> {
         AND EXISTS (SELECT 1 FROM media m WHERE m.house=i.house AND m.owner_type='item' AND m.owner_external_id=i.external_id AND m.kind='image')
         AND i.house NOT IN (SELECT jsonb_array_elements_text(value::jsonb) FROM settings WHERE key='hidden_houses')
         AND NOT (i.house || '/' || i.external_id = ANY($2::text[]))
-        AND NOT EXISTS (SELECT 1 FROM category_votes v WHERE v.house=i.house AND v.external_id=i.external_id)
+        ${VOTES_SQL}
       ORDER BY i.category_conflict DESC, cat_conf_rank(i.category_conf) ASC, i.ends_at ASC NULLS LAST
       LIMIT $1`, [n, [...attempted]]);
   for (const r of rows) attempted.add(`${r.house}/${r.external_id}`);
