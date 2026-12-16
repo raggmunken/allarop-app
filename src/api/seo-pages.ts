@@ -2079,7 +2079,7 @@ export async function handleSeoPage(pathname: string, res: ServerResponse): Prom
  * Bara hus med minst ett aktivt objekt får en /auktioner-URL — hus utan listingar
  * ska inte indexeras. */
 export async function seoSitemapUrls(): Promise<string[]> {
-  const urls: string[] = [`${SITE}/guide`, `${SITE}/guide/vad-ar-natauktioner`];
+  const urls: string[] = [`${SITE}/slutar-snart`, `${SITE}/guide`, `${SITE}/guide/vad-ar-natauktioner`];
   for (const slug of loadGuides().keys()) urls.push(`${SITE}/guide/${slug}`);
   for (const m of TAXONOMY) {
     urls.push(`${SITE}/kategori/${m.key}`);

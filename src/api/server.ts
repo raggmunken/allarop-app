@@ -110,7 +110,7 @@ async function sourceStats(): Promise<{ houses: { key: string; name: string }[];
   return srcStats;
 }
 
-async function serveHtmlFile(res: ServerResponse, file: string, extraHeaders?: Record<string, string>): Promise<void> {
+async function serveHtmlFile(res: ServerResponse, file: string, extraHeaders?: Record<string, string>, transform?: (html: string) => string): Promise<void> {
   try {
     let html = (await readFile(join(WEB_DIR, file))).toString("utf-8");
     // SPA:n får det centrala husregistret (key → visningsnamn) injicerat direkt i
@@ -133,6 +133,7 @@ async function serveHtmlFile(res: ServerResponse, file: string, extraHeaders?: R
       const { houses: live } = await sourceStats();
       html = html.replaceAll("__N__", String(live.length ? live.length : FALLBACK_HOUSES.length));
     }
+    if (transform) html = transform(html);
     // no-store: HTML:en bär all inline-JS/CSS och byts vid varje ombygge → aldrig cacha,
     // annars ser man en gammal version tills man hård-laddar (Ctrl+Shift+R).
     const headers: Record<string, string> = {
@@ -152,8 +153,8 @@ async function serveHtmlFile(res: ServerResponse, file: string, extraHeaders?: R
   }
 }
 
-function serveApp(res: ServerResponse, extraHeaders?: Record<string, string>): Promise<void> {
-  return serveHtmlFile(res, "index.html", extraHeaders);
+function serveApp(res: ServerResponse, extraHeaders?: Record<string, string>, transform?: (html: string) => string): Promise<void> {
+  return serveHtmlFile(res, "index.html", extraHeaders, transform);
 }
 
 /** Läs hela request-body:n (max 256 kB) som text. */
@@ -493,7 +494,14 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   // kända objekt serveras som SSR med Product-schema — denna fallback (200 + app-skal)
   // gäller bara objekt som SSR inte känner igen (okända/borttagna), i stället för 404.
   if (parts[0] === "objekt" && parts.length === 3) return serveApp(res);
-  if (url.pathname.replace(/\/+$/, "") === "/slutar-snart") return serveApp(res);
+  if (url.pathname.replace(/\/+$/, "") === "/slutar-snart") {
+    // Egen canonical/titel/beskrivning (annars ärver sidan startsidans canonical → räknas som dubblett).
+    return serveApp(res, undefined, (h) => h
+      .replace(/<title>[^<]*<\/title>/, "<title>Auktioner som slutar snart – alla Sveriges nätauktioner | Allarop</title>")
+      .replace(/<meta name="description" content="[^"]*" \/>/, '<meta name="description" content="Alla auktioner som slutar snart, från över 60 svenska nätauktionssajter, sorterade efter sluttid. Se verkligt totalpris inkl. avgifter. Gratis." />')
+      .replace('<link rel="canonical" href="https://allarop.se/" />', '<link rel="canonical" href="https://allarop.se/slutar-snart" />')
+      .replace('<meta property="og:url" content="https://allarop.se/" />', '<meta property="og:url" content="https://allarop.se/slutar-snart" />'));
+  }
 
   // ---- Allarop MCP (key-gated JSON-RPC over POST /mcp) ----
   if (url.pathname === "/mcp" && req.method === "POST") {
