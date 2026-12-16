@@ -74,6 +74,7 @@ export async function verifyCategoriesPass(limit = Number(process.env.CAT_VERIFY
      WHERE status='active' AND title IS NOT NULL AND category IS NOT NULL
        AND category NOT LIKE 'ovrigt/%'
        AND category_conf IS DISTINCT FROM 'human'
+       AND COALESCE(cat_model,'') NOT LIKE 'consensus%' -- konsensusbeslut (flera modeller) rörs inte av den enkla ja/nej-kontrollen
        AND cat_verified_at IS NULL
        AND (cat_rejected IS NULL OR category IS DISTINCT FROM cat_rejected)
        AND house NOT IN (SELECT jsonb_array_elements_text(value::jsonb) FROM settings WHERE key='hidden_houses')

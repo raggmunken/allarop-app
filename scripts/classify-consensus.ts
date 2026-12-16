@@ -149,7 +149,7 @@ async function one(row: Row): Promise<void> {
   if (status === "approved") {
     const q = [votes.qwen4, votes.luna, votes.muse, votes.gemma4, votes.haiku, votes.nemotron].find((v) => v.key === top![0] && v.attrs) ?? { n: null, attrs: null };
     await pool.query(
-      `UPDATE items SET category=$1, category_conf='llm', category_conflict=false, cat_model='consensus4',
+      `UPDATE items SET category=$1, category_conf='llm', category_conflict=false, cat_model='consensus4', cat_verified_at=now(), cat_rejected=NULL,
               lot_count=COALESCE($4, lot_count),
               attrs=CASE WHEN $5::jsonb IS NOT NULL THEN COALESCE(items.attrs,'{}'::jsonb) || $5::jsonb ELSE items.attrs END
         WHERE house=$2 AND external_id=$3 AND category_conf IS DISTINCT FROM 'human'`,
