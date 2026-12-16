@@ -33,3 +33,4 @@ recon-output/
 *.dump
 .worktrees/
 .env.prod
+data/gsc/

@@ -457,7 +457,9 @@ async function renderCategory(hit: CatHit): Promise<string> {
   const intro = `Bläddra bland <strong>${label.toLowerCase()}</strong> från alla Sveriges nätauktioner. Vi samlar objekt från ${nHouses} auktionssajter så att du kan jämföra och hitta fynd på ett ställe – med det verkliga totalpriset inklusive avgifter.`;
   const { byCat } = guideLinksIndex();
   const catGuides = [...(byCat.get(hit.key) ?? []), ...(hit.main !== hit.key ? (byCat.get(hit.main) ?? []) : [])];
-  const body = subChips + gridOrEmpty(rows, `Inga aktiva ${label.toLowerCase()} just nu.`) + relatedChips(hit.key) + guidesModule(catGuides);
+  const pk = await priceKeys();
+  const valueLink = pk.has(hit.key) ? `<p><a href="/varde/${hit.key}">Vad är ${esc(label.toLowerCase())} värda? Se slutpriser →</a></p>` : "";
+  const body = valueLink + subChips + gridOrEmpty(rows, `Inga aktiva ${label.toLowerCase()} just nu.`) + relatedChips(hit.key) + guidesModule(catGuides);
   return layout({
     title, desc, canonical, h1: `${label} på nätauktion`, intro, crumbs, bodyHtml: body,
     jsonld: [
@@ -1991,6 +1993,113 @@ price_lookup  { q: "vintage harley davidson" }</code></pre>
   });
 }
 
+// ───────────────────────── Prisstatistik: /varde (vad är X värd) + /statistik (över tid) ─────────────────────────
+// Data byggs nattligen av scripts/build-price-stats.ts (sålda objekt, klubbslag exkl. avgifter, dolda hus utanför).
+type Stat12 = { key: string; n: number; p10: string; p25: string; p50: string; p75: string; p90: string; n_prev: number; p50_prev: string | null; built_at: Date };
+const kr = (v: number | string | null | undefined): string => (v == null ? "–" : `${Math.round(Number(v)).toLocaleString("sv-SE")} kr`);
+let PRICE_KEYS = { at: 0, keys: new Set<string>() };
+async function priceKeys(): Promise<Set<string>> {
+  if (Date.now() - PRICE_KEYS.at < 600_000) return PRICE_KEYS.keys;
+  try { PRICE_KEYS = { at: Date.now(), keys: new Set((await pool.query<{ key: string }>(`SELECT key FROM price_stats_12m WHERE key <> '*'`)).rows.map((r) => r.key)) }; }
+  catch { PRICE_KEYS = { at: Date.now(), keys: PRICE_KEYS.keys }; }
+  return PRICE_KEYS.keys;
+}
+function lineChart(pts: { label: string; v: number }[], title: string): string {
+  if (pts.length < 3) return "";
+  const W = 640, H = 230, L = 62, R = 12, T = 12, B = 30, max = Math.max(...pts.map((p) => p.v)) * 1.1 || 1;
+  const x = (i: number) => L + ((W - L - R) * i) / (pts.length - 1), y = (v: number) => T + (H - T - B) * (1 - v / max);
+  const path = pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ");
+  const ticks = [0, 0.5, 1].map((f) => max * 0.9 * f);
+  const grid = ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}" stroke="#e6e4de"/><text x="${L - 6}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#6b6a64">${Math.round(t).toLocaleString("sv-SE")}</text>`).join("");
+  const xl = [0, Math.floor((pts.length - 1) / 2), pts.length - 1].map((i) => `<text x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="${i === 0 ? "start" : i === pts.length - 1 ? "end" : "middle"}" font-size="11" fill="#6b6a64">${esc(pts[i]!.label)}</text>`).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}" style="width:100%;max-width:720px;height:auto"><title>${esc(title)}</title>${grid}<path d="${path}" fill="none" stroke="#1d4ed8" stroke-width="2.2"/>${xl}</svg>`;
+}
+const PV_STYLE = `<style>.pv table{border-collapse:collapse;width:100%;max-width:720px;margin:12px 0}.pv th,.pv td{text-align:left;padding:8px 10px;border-bottom:1px solid #e6e4de;font-size:15px}.pv td.n,.pv th.n{text-align:right}.pv .big{font-size:30px;font-weight:700;letter-spacing:-.02em}.pv .muted{color:#6b6a64;font-size:14px}.pv h2{margin:28px 0 8px;font-size:20px}</style>`;
+const ymLabel = (d: Date) => d.toISOString().slice(0, 7);
+async function renderValue(key: string): Promise<string | null> {
+  const hit = CAT_BY_KEY.get(key);
+  if (!hit) return null;
+  let s: Stat12 | undefined, months: { month: Date; n: number; p50: string }[] = [], ex: { title: string; price: string; house: string; ended: Date }[] = [];
+  try {
+    s = (await pool.query<Stat12>(`SELECT * FROM price_stats_12m WHERE key=$1`, [key])).rows[0];
+    if (!s) return null;
+    months = (await pool.query(`SELECT month, n, p50 FROM price_stats WHERE key=$1 AND month >= date_trunc('month', now() - interval '36 months') AND month < date_trunc('month', now()) ORDER BY month`, [key])).rows;
+    ex = (await pool.query(`SELECT title, price, house, ended FROM price_examples WHERE key=$1 ORDER BY rn LIMIT 8`, [key])).rows;
+  } catch { return null; }
+  const label = hit.label, low = label.toLowerCase(), isSub = key.includes("/");
+  const year = new Date().getFullYear();
+  const canonical = `${SITE}/varde/${key}`;
+  const med = Number(s.p50), prev = s.p50_prev != null ? Number(s.p50_prev) : null;
+  const trend = prev && s.n_prev >= Math.max(30, s.n * 0.25) ? Math.round(((med - prev) / prev) * 100) : null;
+  const title = `Vad är ${low} värda? Slutpriser ${year} | Allarop`;
+  const desc = `Medianpriset för ${low} på svenska nätauktioner är ${kr(med)} (${s.n.toLocaleString("sv-SE")} sålda de senaste 12 månaderna). Se prisspann, prisutveckling över tid och senast sålda.`;
+  const crumbs = [{ name: "Allarop", url: `${SITE}/` }, { name: "Vad är det värt?", url: `${SITE}/varde` }, ...(isSub ? [{ name: hit.mainLabel, url: `${SITE}/varde/${hit.main}` }] : []), { name: label }];
+  const chart = lineChart(months.map((m) => ({ label: ymLabel(new Date(m.month)), v: Number(m.p50) })), `Medianpris per månad för ${low}, senaste 36 månaderna`);
+  const body = `${PV_STYLE}<div class="pv">
+<p class="big">${kr(med)}</p>
+<p class="muted">medianpris (klubbslag) för ${esc(low)}, baserat på ${s.n.toLocaleString("sv-SE")} sålda objekt de senaste 12 månaderna${trend != null ? ` · ${trend >= 0 ? "+" : ""}${trend} % mot året före` : ""}.</p>
+<h2>Vanligt prisspann</h2>
+<table><tr><th>Andel som sålts för</th><th class="n">Pris</th></tr>
+<tr><td>10 % under</td><td class="n">${kr(s.p10)}</td></tr><tr><td>25 % under</td><td class="n">${kr(s.p25)}</td></tr><tr><td><b>Hälften under (median)</b></td><td class="n"><b>${kr(s.p50)}</b></td></tr><tr><td>25 % över</td><td class="n">${kr(s.p75)}</td></tr><tr><td>10 % över</td><td class="n">${kr(s.p90)}</td></tr></table>
+<p>De flesta ${esc(low)} har alltså gått för mellan ${kr(s.p25)} och ${kr(s.p75)}. Priset beror på skick, märke och hur många som bjuder, så använd spannet som en riktlinje.</p>
+${chart ? `<h2>Prisutveckling över tid</h2>${chart}` : ""}
+${ex.length ? `<h2>Nyligen sålda</h2><table><tr><th>Objekt</th><th>Auktionshus</th><th class="n">Klubbslag</th></tr>${ex.map((e) => `<tr><td>${esc(e.title)}</td><td>${esc(houseName(e.house))}</td><td class="n">${kr(e.price)}</td></tr>`).join("")}</table>` : ""}
+<h2>Så läser du priset</h2>
+<p>Priserna är <strong>klubbslag</strong>, alltså budet som vann. Köparen betalar dessutom köparavgift och moms enligt respektive auktionshus regler. Se <a href="/guide">våra guider</a> för vad avgifterna blir. Underlaget är sålda objekt från de svenska auktionshus Allarop samlar, uppdaterat ${new Date(s.built_at).toISOString().slice(0, 10)}.</p>
+<p><a href="/kategori/${esc(key)}">Se aktiva ${esc(low)} just nu →</a> · <a href="/statistik">Prisutveckling för alla kategorier →</a></p></div>`;
+  return layout({
+    title, desc, canonical, h1: `Vad är ${low} värda?`, intro: `Slutpriser för ${esc(low)} på svenska nätauktioner, uppdelat i prisspann och över tid.`,
+    crumbs, bodyHtml: body,
+    jsonld: [
+      { "@type": "WebPage", "@id": canonical, url: canonical, name: `Vad är ${low} värda?`, isPartOf: { "@id": `${SITE}/#website` } },
+      breadcrumb(crumbs.map((c) => ({ name: c.name, url: c.url }))),
+      { "@type": "Dataset", name: `Slutpriser ${low} på svenska nätauktioner`, description: desc, url: canonical, creator: { "@type": "Organization", name: "Allarop", url: SITE }, temporalCoverage: `${months[0] ? ymLabel(new Date(months[0].month)) : year - 1}/${year}`, license: "https://allarop.se/om#villkor" },
+    ],
+  });
+}
+async function renderValueIndex(): Promise<string | null> {
+  let rows: Stat12[] = [];
+  try { rows = (await pool.query<Stat12>(`SELECT * FROM price_stats_12m WHERE key <> '*' ORDER BY n DESC`)).rows; } catch { return null; }
+  if (!rows.length) return null;
+  const canonical = `${SITE}/varde`;
+  const crumbs = [{ name: "Allarop", url: `${SITE}/` }, { name: "Vad är det värt?" }];
+  const mains = TAXONOMY.map((m) => ({ m, rows: rows.filter((r) => r.key === m.key || r.key.startsWith(m.key + "/")) })).filter((x) => x.rows.length);
+  const body = `${PV_STYLE}<div class="pv">${mains.map(({ m, rows: rs }) => `<h2>${esc(m.label)}</h2><table><tr><th>Kategori</th><th class="n">Medianpris</th><th class="n">Sålda 12 mån</th></tr>${rs.map((r) => { const h = CAT_BY_KEY.get(r.key); return h ? `<tr><td><a href="/varde/${esc(r.key)}">${esc(h.label)}</a></td><td class="n">${kr(r.p50)}</td><td class="n">${r.n.toLocaleString("sv-SE")}</td></tr>` : ""; }).join("")}</table>`).join("")}<p><a href="/statistik">Prisutveckling över tid →</a></p></div>`;
+  return layout({
+    title: `Vad är det värt? Slutpriser per kategori | Allarop`,
+    desc: `Vad är dina saker värda? Medianpris och prisspann per kategori, baserat på ${rows.filter((r) => !r.key.includes("/")).reduce((a, r) => a + r.n, 0).toLocaleString("sv-SE")} sålda objekt de senaste 12 månaderna på svenska nätauktioner.`,
+    canonical, h1: "Vad är det värt?", intro: "Slutpriser per kategori från sålda objekt på svenska nätauktioner.", crumbs, bodyHtml: body,
+    jsonld: [{ "@type": "CollectionPage", "@id": canonical, url: canonical, name: "Vad är det värt?", isPartOf: { "@id": `${SITE}/#website` } }, breadcrumb(crumbs.map((c) => ({ name: c.name, url: c.url })))],
+  });
+}
+async function renderStatistik(): Promise<string | null> {
+  let all: { month: Date; n: number; p50: string }[] = [], mains: Stat12[] = [], tot: Stat12 | undefined;
+  try {
+    all = (await pool.query(`SELECT month, n, p50 FROM price_stats WHERE key='*' AND month >= date_trunc('month', now() - interval '60 months') AND month < date_trunc('month', now()) ORDER BY month`)).rows;
+    tot = (await pool.query<Stat12>(`SELECT * FROM price_stats_12m WHERE key='*'`)).rows[0];
+    mains = (await pool.query<Stat12>(`SELECT * FROM price_stats_12m WHERE key <> '*' AND key NOT LIKE '%/%' ORDER BY n DESC LIMIT 20`)).rows;
+  } catch { return null; }
+  if (!tot || all.length < 6) return null;
+  const canonical = `${SITE}/statistik`, year = new Date().getFullYear();
+  const crumbs = [{ name: "Allarop", url: `${SITE}/` }, { name: "Prisstatistik över tid" }];
+  const volChart = lineChart(all.map((m) => ({ label: ymLabel(new Date(m.month)), v: m.n })), "Antal sålda objekt per månad");
+  const medChart = lineChart(all.map((m) => ({ label: ymLabel(new Date(m.month)), v: Number(m.p50) })), "Medianpris per månad");
+  const body = `${PV_STYLE}<div class="pv">
+<p class="muted">Sammanställt från ${tot.n.toLocaleString("sv-SE")} sålda objekt de senaste 12 månaderna (klubbslag, exkl. avgifter) på svenska nätauktioner. Median ${kr(tot.p50)}.</p>
+<p class="muted">Obs: antalet sålda objekt i Allarops data påverkas av vilka auktionshus vi samlat in priser från och när, så ett högre antal betyder inte alltid en större marknad. Medianpriserna är mer jämförbara över tid.</p>
+<h2>Sålda objekt i Allarops data per månad</h2>${volChart}
+<h2>Medianpris per månad</h2>${medChart}
+<h2>Kategorier, senaste 12 månaderna</h2>
+<table><tr><th>Kategori</th><th class="n">Sålda</th><th class="n">Medianpris</th><th class="n">Mot året före</th></tr>${mains.map((r) => { const h = CAT_BY_KEY.get(r.key); if (!h) return ""; const tr = r.p50_prev && r.n_prev >= Math.max(30, r.n * 0.25) ? Math.round(((Number(r.p50) - Number(r.p50_prev)) / Number(r.p50_prev)) * 100) : null; return `<tr><td><a href="/varde/${esc(r.key)}">${esc(h.label)}</a></td><td class="n">${r.n.toLocaleString("sv-SE")}</td><td class="n">${kr(r.p50)}</td><td class="n">${tr == null ? "–" : `${tr >= 0 ? "+" : ""}${tr} %`}</td></tr>`; }).join("")}</table>
+<p><a href="/varde">Alla kategorier och prisspann →</a></p></div>`;
+  return layout({
+    title: `Prisstatistik över tid – nätauktioner ${year} | Allarop`,
+    desc: `Hur har priserna på svenska nätauktioner utvecklats? Antal sålda objekt och medianpris per månad, samt prisutveckling per kategori, från ${tot.n.toLocaleString("sv-SE")} sålda objekt.`,
+    canonical, h1: "Prisstatistik över tid", intro: "Hur många objekt säljs och vad kostar de? Utveckling månad för månad på svenska nätauktioner.", crumbs, bodyHtml: body,
+    jsonld: [{ "@type": "WebPage", "@id": canonical, url: canonical, name: "Prisstatistik över tid", isPartOf: { "@id": `${SITE}/#website` } }, breadcrumb(crumbs.map((c) => ({ name: c.name, url: c.url })))],
+  });
+}
+
 export async function handleSeoPage(pathname: string, res: ServerResponse): Promise<boolean> {
   if (pathname === "/fee-examples.json") {
     sendText(res, "application/json; charset=utf-8", await renderFeeExamples(), 3600); return true;
@@ -2044,6 +2153,20 @@ export async function handleSeoPage(pathname: string, res: ServerResponse): Prom
     if (html == null) return false;
     sendHtml(res, 200, html, 3600); return true;
   }
+  if (pathname.replace(/\/+$/, "") === "/statistik") {
+    const html = await cachedRender(pathname, 900_000, renderStatistik); if (!html) return false;
+    sendHtml(res, 200, html, 3600); return true;
+  }
+  if (parts[0] === "varde" && parts.length === 1) {
+    const html = await cachedRender(pathname, 900_000, renderValueIndex); if (!html) return false;
+    sendHtml(res, 200, html, 3600); return true;
+  }
+  if (parts[0] === "varde" && (parts.length === 2 || parts.length === 3)) {
+    const key = parts.slice(1).join("/");
+    if (!CAT_BY_KEY.has(key)) return false;
+    const html = await cachedRender(pathname, 900_000, () => renderValue(key)); if (!html) return false;
+    sendHtml(res, 200, html, 3600); return true;
+  }
   if (parts[0] === "kategori" && (parts.length === 2 || parts.length === 3)) {
     const key = parts.slice(1).join("/");
     const hit = CAT_BY_KEY.get(key);
@@ -2088,5 +2211,7 @@ export async function seoSitemapUrls(): Promise<string[]> {
   const withItems = new Set((await listHouses()).map((h) => h.house));
   for (const h of Object.keys(HOUSE_NAMES)) if (withItems.has(h) && !HIDDEN_HOUSES.has(h) && !NOT_CONNECTED.has(h)) urls.push(`${SITE}/auktioner/${h}`);
   for (const c of CITIES) urls.push(`${SITE}/plats/${slugify(c)}`);
+  const pk = await priceKeys();
+  if (pk.size) { urls.push(`${SITE}/varde`, `${SITE}/statistik`); for (const k of pk) urls.push(`${SITE}/varde/${k}`); }
   return urls;
 }
