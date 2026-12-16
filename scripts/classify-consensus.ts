@@ -149,11 +149,11 @@ async function one(row: Row): Promise<void> {
   if (status === "approved") {
     const q = [votes.qwen4, votes.luna, votes.muse, votes.gemma4, votes.haiku, votes.nemotron].find((v) => v.key === top![0] && v.attrs) ?? { n: null, attrs: null };
     await pool.query(
-      `UPDATE items SET category=$1, category_conf='llm', category_conflict=false, cat_model='consensus4', cat_verified_at=now(), cat_rejected=NULL,
+      `UPDATE items SET category=$1, category_conf='llm', category_conflict=false, cat_model='consensus4', cat_verified_at=now(), cat_rejected=NULL, category2=$6,
               lot_count=COALESCE($4, lot_count),
               attrs=CASE WHEN $5::jsonb IS NOT NULL THEN COALESCE(items.attrs,'{}'::jsonb) || $5::jsonb ELSE items.attrs END
         WHERE house=$2 AND external_id=$3 AND category_conf IS DISTINCT FROM 'human'`,
-      [top![0], row.house, row.external_id, q.n, q.attrs ? JSON.stringify(q.attrs) : null]);
+      [top![0], row.house, row.external_id, q.n, q.attrs ? JSON.stringify(q.attrs) : null, ((): string | null => { const c: Record<string, number> = {}; for (const k of keys) if (k && k !== top![0]) c[k] = (c[k] ?? 0) + 1; const r2 = Object.entries(c).sort((a, b) => b[1] - a[1])[0]; return r2 && r2[1] >= 2 ? r2[0] : null; })()]);
     await pool.query(
       `INSERT INTO category_votes (house, external_id, votes, status) VALUES ($1,$2,$3::jsonb,'approved')
        ON CONFLICT (house, external_id) DO UPDATE SET votes=EXCLUDED.votes, status='approved', created_at=now()`,

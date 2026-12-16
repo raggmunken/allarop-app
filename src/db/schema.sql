@@ -209,6 +209,8 @@ ALTER TABLE items ADD COLUMN IF NOT EXISTS text_embedded_at TIMESTAMPTZ;
 -- konkurs/advokat/likvidation). Härleds på AUKTIONS-nivå (per-objekt-text är för gles) via
 -- periodisk recompute (konkursPass). NULL/false = ej flaggad. Driver filtret ?konkurs=1.
 ALTER TABLE items ADD COLUMN IF NOT EXISTS is_konkurs    BOOLEAN;
+-- Sekundär kategori (löparen i konsensusrösterna med minst 2 röster). Endast visning tills sajtens filter beslutas.
+ALTER TABLE items ADD COLUMN IF NOT EXISTS category2 TEXT;
 CREATE INDEX IF NOT EXISTS items_konkurs_idx ON items (is_konkurs) WHERE is_konkurs;
 -- "Nyinkommet"-sortering (startsidan): partiellt uttrycks-index på aktiva. listed_at är
 -- timestamp UTAN tz → tolka som UTC (fast zon = IMMUTABLE, krävs för index). Måste matcha

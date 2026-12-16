@@ -8,9 +8,9 @@ const base = "/app/data/images"; const delta = `${base}/new-delta`;
 rmSync(delta, { recursive: true, force: true }); mkdirSync(`${delta}/train-img`, { recursive: true });
 const stateF = `${base}/new-exported.json`;
 const done = new Set<string>(existsSync(stateF) ? (JSON.parse(readFileSync(stateF, "utf8")) as string[]) : []);
-const { rows } = await pool.query(`SELECT v.house, v.external_id, v.status, i.title, left(i.description,300) AS description, i.category,
+const { rows } = await pool.query(`SELECT v.house, v.external_id, v.status, v.created_at, i.title, left(i.description,300) AS description, i.category,
    (SELECT m.url FROM media m WHERE m.house=i.house AND m.owner_type='item' AND m.owner_external_id=i.external_id AND m.kind='image' ORDER BY m.sort NULLS LAST LIMIT 1) AS image
-  FROM category_votes v JOIN items i ON i.house=v.house AND i.external_id=v.external_id WHERE v.created_at > $1 ORDER BY v.created_at LIMIT 400`, [CUTOFF]);
+  FROM category_votes v JOIN items i ON i.house=v.house AND i.external_id=v.external_id WHERE v.created_at > $1 ORDER BY v.created_at DESC LIMIT 150`, [CUTOFF]);
 const out: string[] = [];
 for (const r of rows) {
   const key = `${r.house}/${r.external_id}`;
@@ -20,7 +20,7 @@ for (const r of rows) {
     if (!u.startsWith("data:")) continue;
     const fn = `${r.house}__${r.external_id}`.replace(/[^A-Za-z0-9_.-]/g, "_");
     writeFileSync(`${delta}/train-img/${fn}.jpg`, Buffer.from(u.split(",")[1]!, "base64"));
-    out.push(JSON.stringify({ house: r.house, external_id: r.external_id, title: r.title, description: r.description, label: r.status === "approved" ? r.category : null, status: r.status, trained: false }));
+    out.push(JSON.stringify({ house: r.house, external_id: r.external_id, title: r.title, description: r.description, label: r.status === "approved" ? r.category : null, status: r.status, created_at: new Date(r.created_at).toISOString(), trained: false }));
     done.add(key);
   } catch { /* hoppa */ }
 }

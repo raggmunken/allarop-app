@@ -689,7 +689,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     await pool.query(`CREATE TABLE IF NOT EXISTS student_preds (house TEXT NOT NULL, external_id TEXT NOT NULL, pred TEXT, step INT NOT NULL, updated_at TIMESTAMPTZ NOT NULL, PRIMARY KEY (house, external_id))`);
     const onlyStudent = url.searchParams.get("student") === "1";
     const { rows } = await pool.query(
-      `SELECT v.house, v.external_id, v.status, v.votes, v.created_at, i.title, i.category, i.cat_model, sp.pred AS student_pred, sp.step AS student_step,
+      `SELECT v.house, v.external_id, v.status, v.votes, v.created_at, i.title, i.category, i.category2, i.cat_model, sp.pred AS student_pred, sp.step AS student_step,
               (SELECT m.url FROM media m WHERE m.house=i.house AND m.owner_type='item' AND m.owner_external_id=i.external_id
                  AND m.kind='image' ORDER BY m.sort NULLS LAST LIMIT 1) AS image
          FROM category_votes v JOIN items i ON i.house=v.house AND i.external_id=v.external_id
@@ -713,7 +713,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         return `<td class="${key == null ? "na" : win && key === win ? "ok" : win ? "diff" : ""}">${e(key ?? "inget svar")}</td>`;
       }).join("");
       const prev = typeof v.previous === "string" ? v.previous : null;
-      const result = r.status === "approved" ? `<b>${e(r.category)}</b>${prev && prev !== r.category ? `<br><small>var: ${e(prev)}</small>` : ""}` : `<i>ingen konsensus</i><br><small>manuell granskning · kategori kvar: ${e((v.current as string) ?? r.category)}</small>`;
+      const result = r.status === "approved" ? `<b>${e(r.category)}</b>${r.category2 ? `<br><small>sekundär: ${e(r.category2)}</small>` : ""}${prev && prev !== r.category ? `<br><small>var: ${e(prev)}</small>` : ""}` : `<i>ingen konsensus</i><br><small>manuell granskning · kategori kvar: ${e((v.current as string) ?? r.category)}</small>`;
       return `<tr><td>${r.image ? `<img src="${e(r.image)}" loading="lazy" referrerpolicy="no-referrer" width="64" height="64">` : ""}</td><td>${e(r.title)}<br><small>${e(r.house)} · ${e(new Date(r.created_at).toISOString().slice(0, 16).replace("T", " "))}</small></td>${cells}<td class="${r.student_pred ? (win ? (r.student_pred === win ? "ok" : "diff") : "") : "na"}">${e(r.student_pred ?? "–")}</td><td class="st-${e(r.status)}">${e(r.status)}</td><td>${result}</td></tr>`;
     }).join("");
     const stepNo = rows.find((r) => r.student_step != null)?.student_step;
