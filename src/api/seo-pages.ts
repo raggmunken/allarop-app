@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { marked } from "marked";
 import { pool } from "../db/pool.ts";
 import { getHiddenHouses, listActive, listHouses, type ListOpts, type SearchRow } from "../db/repo.ts";
+import { navBarHtml, navMobileHtml, menuBtnHtml, NAV_CSS, NAV_JS } from "../lib/nav.ts";
 import { TAXONOMY } from "../categories/taxonomy.ts";
 import { renderChartsInHtml } from "../lib/charts.ts";
 import { FEE_MODELS, feeModelForItem } from "../fees/rules.ts";
@@ -364,7 +365,7 @@ footer.ft .foot-in{display:flex;justify-content:space-between;flex-wrap:wrap;gap
 .skip-nav{position:absolute;left:-9999px;top:0;background:var(--ink);color:#fff;padding:10px 18px;border-radius:0 0 12px 0;z-index:100;font-weight:600}
 .skip-nav:focus{left:0}
 </style>
-<style>${DS_CSS}</style>
+<style>${DS_CSS}</style><style>${NAV_CSS}</style>
 </head><body>
 <a class="skip-nav" href="#main-content">Hoppa till innehåll</a>
 <nav class="top"><div class="wrap nav-in">
@@ -372,9 +373,11 @@ footer.ft .foot-in{display:flex;justify-content:space-between;flex-wrap:wrap;gap
 <form class="navsearch" action="/" method="get" role="search">
 <input type="search" name="q" placeholder="Sök bland alla auktioner…" aria-label="Sök bland alla auktioner" />
 </form>
-<div class="ds-navlinks"><a href="/">Auktioner</a><a href="/#prisberakning">Prisberäkning</a><a href="/#auktionshus">Auktionshus</a><a href="/guide">Guider</a></div>
+${navBarHtml()}
 <a class="navcta" href="/">Sök alla auktioner →</a>
-</div></nav>
+${menuBtnHtml()}
+</div>${navMobileHtml()}</nav>
+<script>${NAV_JS}</script>
 <script>(function(){var t=document.querySelector('nav.top');if(!t)return;function f(){t.classList.toggle('scrolled',window.scrollY>160)}window.addEventListener('scroll',f,{passive:true});f();})();</script>
 <main id="main-content"><div class="wrap">
 <nav class="bc" aria-label="Brödsmulor">${crumbNav}</nav>

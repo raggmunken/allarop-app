@@ -40,6 +40,7 @@ import { optimizeRoute, RouteReqIn } from "../route/optimize.ts";
 import { getMaxSpeed, setSetting } from "../db/settings.ts";
 import { geocodeSuggest } from "../geo/geocode.ts";
 import { normalizeToOrt } from "../geo/normalize-location.ts";
+import { navBarHtml, navMobileHtml, NAV_CSS } from "../lib/nav.ts";
 import { HOUSE_NAMES, houseName } from "../houses/registry.ts";
 import {
   decideCategorization, decideComparison, nextCategorizationCard, nextComparisonCard, priceLookup,
@@ -128,6 +129,7 @@ async function serveHtmlFile(res: ServerResponse, file: string, extraHeaders?: R
       html = html.replaceAll("__N__", String(houses.length));
       html = html.replaceAll("__TOTAL__", total > 0 ? total.toLocaleString("sv-SE") : FALLBACK_TOTAL);
       html = html.replaceAll("__ITEMS__", items);
+      html = html.replaceAll("__NAV_LINKS__", navBarHtml()).replaceAll("__NAV_MOBILE__", navMobileHtml()).replaceAll("__NAV_CSS__", NAV_CSS);
     }
     if (file === "juridik.html") {
       const { houses: live } = await sourceStats();
