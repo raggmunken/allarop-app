@@ -493,6 +493,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   // kända objekt serveras som SSR med Product-schema — denna fallback (200 + app-skal)
   // gäller bara objekt som SSR inte känner igen (okända/borttagna), i stället för 404.
   if (parts[0] === "objekt" && parts.length === 3) return serveApp(res);
+  if (url.pathname.replace(/\/+$/, "") === "/slutar-snart") return serveApp(res);
 
   // ---- Allarop MCP (key-gated JSON-RPC over POST /mcp) ----
   if (url.pathname === "/mcp" && req.method === "POST") {
@@ -904,6 +905,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const reserveList = (url.searchParams.get("reserve") ?? "").split(",").map((x) => x.trim()).filter((x) => RESERVES.includes(x));
     const reserve = reserveList.length ? reserveList : undefined;
     const category = url.searchParams.get("category") || undefined;
+    // Dolda kategorier: ?exclude=konst,klader/klader-skor (strikt validerade nycklar).
+    const exclude = (url.searchParams.get("exclude") ?? "").split(",").map((x) => x.trim()).filter((x) => /^[a-z0-9_-]+(\/[a-z0-9_-]+)?$/.test(x)).slice(0, 40);
     const priceMin = url.searchParams.get("pris_min") ? Number(url.searchParams.get("pris_min")) : undefined;
     const priceMax = url.searchParams.get("pris_max") ? Number(url.searchParams.get("pris_max")) : undefined;
     const location = url.searchParams.get("ort") || undefined;
@@ -918,7 +921,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const skickParam = url.searchParams.get("skick");
     const skick: "ny" | "otestad" | undefined =
       skickParam === "ny" ? "ny" : skickParam === "otestad" ? "otestad" : undefined;
-    const opts = { limit, offset, house, seller, includeEnded, sort, reserve, category, priceMin, priceMax, location, endsBefore, fyndMin, konkurs, skick };
+    const opts = { limit, offset, house, seller, includeEnded, sort, reserve, category, exclude, priceMin, priceMax, location, endsBefore, fyndMin, konkurs, skick };
     // Smart sök: LLM-expansion (synonymer + relaterat + kategori), permanent cache per
     // unik fråga. ?smart=0 stänger av. Fel/timeout → vanlig sökning (aldrig blockerande).
     let expansion = null;

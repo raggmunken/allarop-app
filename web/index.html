@@ -230,6 +230,26 @@
   .thumb img{width:100%;height:100%;object-fit:cover;transition:transform .5s cubic-bezier(.2,.8,.2,1)}
   .card:hover .thumb img{transform:scale(1.05)}
   .thumb .noimg{display:flex;align-items:center;justify-content:center;height:100%;color:var(--ink-faint);font-size:14px}
+  .clink{color:inherit;text-decoration:none}
+  .cnav,.sharebtn{position:absolute;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;cursor:pointer;z-index:3;display:flex;align-items:center;justify-content:center;padding:0;opacity:0;transition:opacity .15s}
+  .cnav{top:50%;transform:translateY(-50%);width:30px;height:30px;font-size:20px;line-height:1}
+  .cnav.prev{left:6px}.cnav.next{right:6px}
+  .sharebtn{left:8px;bottom:8px;width:28px;height:28px;font-size:15px}
+  .sharebtn.ok{opacity:1;background:#1a7f37}
+  .card:hover .cnav,.card:hover .sharebtn{opacity:1}
+  @media(hover:none){.cnav,.sharebtn{opacity:.85}}
+  .cidx{position:absolute;bottom:8px;right:8px;background:rgba(0,0,0,.55);color:#fff;font-size:11px;padding:1px 6px;border-radius:8px;z-index:3;pointer-events:none}
+  .cidx:empty{display:none}
+  .chide{margin-left:8px;opacity:.35;cursor:pointer;font-size:13px}
+  .chide:hover{opacity:1}.chide.on{opacity:1;color:#c0392b}
+  .srcopt:has(.chide.on) .nm{opacity:.45;text-decoration:line-through}
+  body.soon .grid{grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:14px!important}
+  @media(max-width:1500px){body.soon .grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}}
+  @media(max-width:1100px){body.soon .grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+  @media(max-width:760px){body.soon .grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}}
+  body.soon .hero{display:none}
+  body.soon .ctitle{font-size:13px}
+  .soonhead{font-size:22px;font-weight:700;margin:14px 0 10px}
   .src{position:absolute;top:10px;left:10px;font-size:11px;font-weight:600;letter-spacing:.01em;
     padding:5px 11px;background:rgba(255,255,255,.92);backdrop-filter:blur(6px);border-radius:var(--pill);color:var(--ink-2)}
   .src .d{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--ink);margin-right:6px;vertical-align:1px}
@@ -1174,6 +1194,7 @@ select.resvfilter:focus-visible{outline:2px solid var(--ds-primary);outline-offs
           <input id="navQ" name="navQ" aria-label="Sök bland alla auktioner" placeholder="Sök auktioner…" />
           <button type="submit">Sök</button>
         </form>
+        <a class="navlink" href="/slutar-snart">Slutar snart</a>
         <a class="navlink" href="/guide" id="guideLink">Guider</a>
         <button class="navbtn admin-only" id="cmpBtn" type="button" title="Bevakade objekt - jämför">★<span class="nbadge" id="cmpCount" hidden></span></button>
         <div class="belldd admin-only">
@@ -1688,7 +1709,7 @@ function cardHTML(it, eager){
   const sub = it.seller && it.seller!==houseName(it.house)
     ? `<div class="cseller" onclick="event.stopPropagation();pickSeller('${esc(it.seller).replace(/'/g,"\\'")}')">${TAG}${esc(it.seller)}</div>` : "";
   return `<article class="card" data-house="${it.house}" data-id="${it.external_id}">
-    <div class="thumb">${img}
+    <div class="thumb">${img}${it.image?`<button class="cnav prev" aria-label="Föregående bild">‹</button><button class="cnav next" aria-label="Nästa bild">›</button><span class="cidx"></span>`:""}<button class="sharebtn" title="Dela länk" aria-label="Dela">⤴</button>
       <span class="src">${dotHTML(it.last_seen)}${houseName(it.house)}</span>
       <span class="countdown ${cls}" data-end="${it.ends_at||""}">${txt}</span>
       ${Number(it.fynd_pct)>=15?`<span class="fyndpill" title="Nuvarande pris ligger ~${it.fynd_pct}% under vad liknande gått för (${it.est_count} sålda)">${it.fynd_pct} % under</span>`:""}
@@ -1697,7 +1718,7 @@ function cardHTML(it, eager){
         return `<button class="wstar${on?" on":""}" data-w="${esc(k)}" title="${on?"Bevakas - klicka för att sluta":"Bevaka - notis vid förändringar"}" onclick="event.stopPropagation();toggleWatch('${it.house}','${e}')">${on?"★":"☆"}</button>`;})()}
     </div>
     <div class="cbody">
-      <h3 class="ctitle">${esc(it.title)||"Utan titel"}</h3>
+      <h3 class="ctitle"><a class="clink" href="/objekt/${encodeURIComponent(it.house)}/${encodeURIComponent(it.external_id)}">${esc(it.title)||"Utan titel"}</a></h3>
       <div class="cloc">${PIN}${esc(it.ort||it.location)||"-"}${(()=>{const cp=catParts(it.category);
         return cp?`<span class="ccat" onclick="event.stopPropagation();pickCategory('${esc(it.category)}')">${esc(cp.subLabel||cp.mainLabel)}</span>`:"";})()}${
         it.cond==="ny"?`<span class="condchip cny" title="Säljaren beskriver objektet som nytt/oanvänt">Ny/oanvänd</span>`
@@ -1720,7 +1741,10 @@ function attachCards(cards){
   cards.forEach((c,i)=>{
     c.style.transitionDelay=(Math.min(i,18)*26)+"ms";
     requestAnimationFrame(()=>requestAnimationFrame(()=>c.classList.add("in")));
-    c.addEventListener("click",()=>openDetail(c.dataset.house,c.dataset.id));
+    const cUrl="/objekt/"+encodeURIComponent(c.dataset.house)+"/"+encodeURIComponent(c.dataset.id);
+    c.addEventListener("click",e=>{e.preventDefault();if(e.ctrlKey||e.metaKey||e.shiftKey){window.open(cUrl,"_blank","noopener");return;}openDetail(c.dataset.house,c.dataset.id);});
+    c.addEventListener("auxclick",e=>{if(e.button===1){e.preventDefault();window.open(cUrl,"_blank","noopener");}});
+    c.addEventListener("mousedown",e=>{if(e.button===1)e.preventDefault();});
     // Förladda detaljen vid ihållande hover (>120ms = verklig avsikt, ej snabb svep).
     let ht;
     c.addEventListener("mouseenter",()=>{ht=setTimeout(()=>prefetchDetail(c.dataset.house,c.dataset.id),120);});
@@ -1823,7 +1847,7 @@ async function load(reset=true){
       loadDiscoverData().then(disc=>{if(myseq===reqSeq){renderDiscover(disc);discoverLoaded=true;}}).catch(()=>{});
     }
   }
-  const p={limit:PAGE,offset:curOffset,sort:curSort};
+  const p={limit:PAGE,offset:curOffset,sort:curSort}; if(HIDE.length)p.exclude=HIDE.join(",");
   if(curQuery)p.q=curQuery; if(curHouses.length)p.house=curHouses.join(","); if(curSeller)p.seller=curSeller; if(curEnded)p.ended=1; if(curReserve)p.reserve=curReserve; if(curCategory)p.category=curCategory; if(curOrt)p.ort=curOrt; if(curPrisMin)p.pris_min=curPrisMin; if(curPrisMax)p.pris_max=curPrisMax; if(curSlutar)p.slutar=curSlutar; if(curKonkurs)p.konkurs=1;if(curSkick)p.skick=curSkick;
   try{
     const d=await (await fetch(`${API}/items?`+new URLSearchParams(p))).json();
@@ -2247,19 +2271,19 @@ const catDD=document.getElementById("catDD"),catBtn=document.getElementById("cat
 let CATS=[], catOpenMain="";
 async function loadCategories(){try{const d=await (await fetch(`${API}/categories`)).json();CATS=d.categories||[];renderCats();}catch{}}
 function renderCats(){
-  catList.innerHTML = CATS.filter(m=>m.count>0).map(m=>{
+  catList.innerHTML = (HIDE.length?`<button class="srcopt" data-hideclear="1"><span class="nm">Visa alla dolda kategorier (${HIDE.length})</span></button>`:"")+CATS.filter(m=>m.count>0).map(m=>{
     const onMain=curCategory===m.key, openM=catOpenMain===m.key;
     const subs = openM ? `<div class="catsubs">`+m.subs.filter(s=>s.count>0).map(s=>{
       const k=m.key+"/"+s.key, on=curCategory===k;
-      return `<button class="srcopt catsub${on?" on":""}" data-cat="${k}"><span class="nm">${esc(s.label)}</span><span class="cnt">${fmt(s.count)}</span></button>`;
+      return `<button class="srcopt catsub${on?" on":""}" data-cat="${k}"><span class="nm">${esc(s.label)}</span><span class="cnt">${fmt(s.count)}</span><span class="chide${HIDE.includes(k)?" on":""}" data-hide="${k}" title="Dölj/visa kategorin i listan">⊘</span></button>`;
     }).join("")+`</div>` : "";
-    return `<div class="catgroup"><button class="srcopt catmain${onMain?" on":""}" data-main="${m.key}"><span class="ic">${m.icon}</span><span class="nm">${esc(m.label)}</span><span class="cnt">${fmt(m.count)}</span><span class="cx" data-exp="${m.key}">${openM?"–":"+"}</span></button>${subs}</div>`;
+    return `<div class="catgroup"><button class="srcopt catmain${onMain?" on":""}" data-main="${m.key}"><span class="ic">${m.icon}</span><span class="nm">${esc(m.label)}</span><span class="cnt">${fmt(m.count)}</span><span class="chide${HIDE.includes(m.key)?" on":""}" data-hide="${m.key}" title="Dölj/visa kategorin i listan">⊘</span><span class="cx" data-exp="${m.key}">${openM?"–":"+"}</span></button>${subs}</div>`;
   }).join("");
   catBtn.classList.toggle("active", !!curCategory);
   catClear.hidden = !curCategory;
 }
 function catButtonLabel(){
-  if(!curCategory){catLabel.textContent="Alla kategorier";return;}
+  if(!curCategory){catLabel.textContent="Alla kategorier"+(HIDE.length?" · "+HIDE.length+" dolda":"");return;}
   const [mk,sk]=curCategory.split("/"), m=CATS.find(c=>c.key===mk);
   catLabel.textContent = sk ? (m?.subs.find(x=>x.key===sk)?.label || curCategory) : (m?.label || mk);
 }
@@ -2267,6 +2291,8 @@ function pickCategory(key){curCategory=key;catButtonLabel();renderCats();closeCa
 // Snabb-chip i hero:n: slå på konkursfiltret (men aldrig av igen - chippen är en genväg, inte toggle).
 function quickKonkurs(){if(!curKonkurs)document.getElementById("konkursToggle").click();}
 catList.addEventListener("click",e=>{
+  const hc=e.target.closest("[data-hideclear]"); if(hc){e.stopPropagation();HIDE=[];saveHide();renderCats();catButtonLabel();load();return;}
+  const hd=e.target.closest("[data-hide]"); if(hd){e.stopPropagation();toggleHide(hd.dataset.hide);return;}
   const exp=e.target.closest("[data-exp]"); if(exp){e.stopPropagation();catOpenMain=catOpenMain===exp.dataset.exp?"":exp.dataset.exp;renderCats();return;}
   const main=e.target.closest("[data-main]"); if(main){pickCategory(main.dataset.main);return;}
   const sub=e.target.closest("[data-cat]"); if(sub){pickCategory(sub.dataset.cat);}
@@ -2541,7 +2567,7 @@ document.getElementById("saveSearchBtn").addEventListener("click",async()=>{
 
 // ---- Upptäck-sektioner (startsidan utan aktiv sökning/filter) ----
 let discoverLoaded=false;
-function discoverClean(){return !curQuery&&!curHouses.length&&!curSeller&&!curCategory&&!curOrt&&!curPrisMin&&!curPrisMax&&!curSlutar&&!curKonkurs&&!curSkick&&!curEnded&&curSort==="ending";}
+function discoverClean(){if(SOON||HIDE.length)return false;return !curQuery&&!curHouses.length&&!curSeller&&!curCategory&&!curOrt&&!curPrisMin&&!curPrisMax&&!curSlutar&&!curKonkurs&&!curSkick&&!curEnded&&curSort==="ending";}
 const DISCOVER_SECS=[
   {key:"fynd",t:"Fynd just nu",sub:"under uppskattat värde",p:{sort:"fynd"}},
   {key:"konkurs",t:"Konkurs & likvidation",sub:"tvångsförsäljningar",p:{sort:"ending",konkurs:1}},
@@ -3202,6 +3228,35 @@ function showAdminGate(title){
   const gate=document.getElementById("adminGate");if(gate){const t=document.getElementById("agTitle");if(t)t.textContent=title;gate.hidden=false;}
   document.title=title+" - Allarop";
 }
+// ---- Dolda kategorier (sparas i webbläsaren), Slutar snart-sida, delning och bildbläddring i korten ----
+let HIDE=[];try{HIDE=JSON.parse(localStorage.getItem("hideCats")||"[]").filter(x=>typeof x==="string");}catch{}
+const SOON=location.pathname.replace(/\/+$/,"")==="/slutar-snart";
+function saveHide(){try{localStorage.setItem("hideCats",JSON.stringify(HIDE));}catch{}}
+function toggleHide(k){HIDE=HIDE.includes(k)?HIDE.filter(x=>x!==k):[...HIDE,k];saveHide();renderCats();catButtonLabel();load();}
+if(SOON){document.body.classList.add("soon");document.title="Slutar snart - Allarop";
+  const h=document.createElement("h1");h.className="soonhead";h.textContent="Slutar snart";const g=document.getElementById("grid");if(g)g.parentNode.insertBefore(h,g);}
+const CIMG=new Map();
+async function cardImgs(h,id){const k=h+"/"+id;if(CIMG.has(k))return CIMG.get(k);
+  const pc=(typeof DETAIL_CACHE!=="undefined")?DETAIL_CACHE.get(k):null;
+  const p=(async()=>{try{const d=(pc&&Date.now()-pc.t<45000)?await pc.p:await (await fetch(`${API}/items/${h}/${id}`)).json();
+    return ((d&&d.media)||[]).filter(m=>m.kind==="image").map(m=>m.url);}catch{return [];}})();
+  CIMG.set(k,p);return p;}
+async function shareItem(btn){const c=btn.closest(".card"),h=c.dataset.house,id=c.dataset.id,
+  url=location.origin+"/objekt/"+encodeURIComponent(h)+"/"+encodeURIComponent(id),title=(c.querySelector(".ctitle")||{}).textContent||"Objekt";
+  try{if(navigator.share){await navigator.share({title,url});return;}}catch(e){if(e&&e.name==="AbortError")return;}
+  try{await navigator.clipboard.writeText(url);}catch{const t=document.createElement("textarea");t.value=url;document.body.appendChild(t);t.select();document.execCommand("copy");t.remove();}
+  const o=btn.innerHTML;btn.classList.add("ok");btn.textContent="✓";setTimeout(()=>{btn.classList.remove("ok");btn.innerHTML=o;},1400);}
+document.addEventListener("click",async e=>{
+  const nb=e.target.closest&&e.target.closest(".cnav");
+  if(nb){e.stopPropagation();e.preventDefault();const card=nb.closest(".card"),th=nb.closest(".thumb"),img=th.querySelector("img");if(!img)return;
+    const list=await cardImgs(card.dataset.house,card.dataset.id);
+    if(list.length<2){th.querySelectorAll(".cnav").forEach(b=>b.remove());return;}
+    let i=Number(th.dataset.i||0);const cur=list.indexOf(img.getAttribute("src"));if(i===0&&cur>0)i=cur;
+    i=(i+(nb.classList.contains("next")?1:-1)+list.length)%list.length;th.dataset.i=i;img.src=list[i];
+    const ix=th.querySelector(".cidx");if(ix)ix.textContent=(i+1)+"/"+list.length;return;}
+  const sb=e.target.closest&&e.target.closest(".sharebtn");
+  if(sb){e.stopPropagation();e.preventDefault();shareItem(sb);}
+},true);
 // ---- Bootstrap (admin-medveten) ----
 const PAGEPATH=location.pathname.replace(/\/+$/,"");
 async function boot(){

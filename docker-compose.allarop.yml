@@ -139,6 +139,7 @@ services:
       # ALPR_URL lämnas till default (localhost:8099, oåtkomlig) → alprAvailable()=false.
     volumes:
       - allarop-images:/app/data/images
+      - ./scripts:/app/scripts:ro
     depends_on:
       db:
         condition: service_healthy

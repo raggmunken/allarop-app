@@ -460,6 +460,8 @@ export interface ListOpts {
   reserve?: string[];
   /** Kategori: huvudnyckel ("fordon") = alla underkategorier, eller "huvud/under" exakt. */
   category?: string;
+  /** Dolda kategorier (huvudnyckel = alla under, eller huvud/under). Valideras i servern. */
+  exclude?: string[];
   /** Prisintervall (kr) på total/bud/utrop. */
   priceMin?: number;
   priceMax?: number;
@@ -498,8 +500,8 @@ function skickCond(o: ListOpts): string {
 }
 
 /** WHERE-fragment för kategori/pris/sluttid/ort, delat av båda queries. `p` = startparam-nr. */
-function extraFilters(p: number): string {
-  return `AND ($${p}::text IS NULL OR i.category = $${p} OR i.category LIKE $${p} || '/%')
+function extraFilters(p: number, excl = ""): string {
+  return `${excl} AND ($${p}::text IS NULL OR i.category = $${p} OR i.category LIKE $${p} || '/%')
        AND ($${p + 1}::bigint IS NULL OR COALESCE(i.total_price, i.current_bid, i.min_bid) >= $${p + 1})
        AND ($${p + 2}::bigint IS NULL OR COALESCE(i.total_price, i.current_bid, i.min_bid) <= $${p + 2})
        AND ($${p + 3}::timestamptz IS NULL OR i.ends_at <= $${p + 3})
@@ -510,6 +512,17 @@ function extraFilters(p: number): string {
        -- dyra bild-/geocode-subqueries i ITEM_COLS körs per rad. Redundant mot
        -- FYND_PCT:s egen CASE-villkor (ändrar inget resultat), bara för planeraren.
        AND ($${p + 5}::int IS NULL OR (i.ends_at IS NOT NULL AND i.ends_at <= now() + interval '${FYND_WINDOW_H} hours'))`;
+}
+/** Exkluderade kategorier som SQL-fragment (nycklarna är regex-validerade → literaler är säkra, inga parametrar flyttas). */
+function exclSql(o: ListOpts): string {
+  const ks = (o.exclude ?? []).filter((x) => /^[a-z0-9_-]+(\/[a-z0-9_-]+)?$/.test(x));
+  if (!ks.length) return "";
+  const main = ks.filter((x) => !x.includes("/")), sub = ks.filter((x) => x.includes("/"));
+  const lit = (a: string[]) => `ARRAY[${a.map((x) => `'${x}'`).join(",")}]::text[]`;
+  const c: string[] = [];
+  if (main.length) c.push(`split_part(COALESCE(i.category,''),'/',1) = ANY(${lit(main)})`);
+  if (sub.length) c.push(`COALESCE(i.category,'') = ANY(${lit(sub)})`);
+  return `AND NOT (${c.join(" OR ")})`;
 }
 function extraParams(o: ListOpts): unknown[] {
   return [o.category ?? null, o.priceMin ?? null, o.priceMax ?? null, o.endsBefore ?? null, locationRegex(o.location), o.fyndMin ?? null];
@@ -617,7 +630,7 @@ export async function searchItems(
          AND ($7::text[] IS NULL OR COALESCE(i.reserve_status,'unknown') = ANY($7))
          AND ${konkursCond(opts)}
        AND ${skickCond(opts)}
-         ${extraFilters(10)}
+         ${extraFilters(10, exclSql(opts))}
        ORDER BY ${orderTop}
        LIMIT $2 OFFSET $6
      )
@@ -698,7 +711,7 @@ export async function hybridSearch(
        AND ($7::text[] IS NULL OR COALESCE(i.reserve_status,'unknown') = ANY($7))
        AND ${konkursCond(opts)}
        AND ${skickCond(opts)}
-       ${extraFilters(13)}`;
+       ${extraFilters(13, exclSql(opts))}`;
   // Lexikalt kandidatdjup: räcker för att täcka den begärda sidan (djup paginering =
   // lexikal); semantiken påverkar främst huvudet.
   const lexCand = offset + limit + 400;
@@ -774,7 +787,7 @@ export async function listActive(opts: ListOpts = {}): Promise<SearchRow[]> {
        AND ($6::text[] IS NULL OR COALESCE(i.reserve_status,'unknown') = ANY($6))
        AND ${konkursCond(opts)}
        AND ${skickCond(opts)}
-       ${extraFilters(7)}
+       ${extraFilters(7, exclSql(opts))}
      ORDER BY ${orderByClause(sort, includeEnded)}
      LIMIT $1 OFFSET $5`,
     [limit, houseArray(house), includeEnded, seller ?? null, offset, reserve && reserve.length ? reserve : null, ...extraParams(opts)],
